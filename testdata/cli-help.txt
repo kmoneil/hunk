@@ -134,6 +134,16 @@ FLAGS
                         out or did not build.
   --rounds N            With --measure: run base and the patches N times,
                         interleaved, so that drift falls on each alike. (1)
+  --runs N              With --try --each: run the command N times back to
+                        back with no patch applied, then under each patch
+                        alone, and again after the last patch, its --build
+                        once each time. A patch is caught only when all N of
+                        its runs exit nonzero: one that some runs catch and
+                        others do not is "caught by 1 of 2 runs", and the
+                        exit is 3. With no patch applied every run has to
+                        pass. HUNK_ROUND is the run's number. For a build that
+                        caches a result, where a break can fail once and pass
+                        from the cache. Refused with --measure. (1)
   --isolated            With --try: copy --root to a temporary directory once
                         every patch is known to apply, and apply and run there,
                         so nothing else that reads the tree sees a patch. The

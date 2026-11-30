@@ -235,6 +235,16 @@ FLAGS
                         out or did not build.
   --rounds N            With --measure: run base and the patches N times,
                         interleaved, so that drift falls on each alike. (1)
+  --runs N              With --try --each: run the command N times back to
+                        back with no patch applied, then under each patch
+                        alone, and again after the last patch, its --build
+                        once each time. A patch is caught only when all N of
+                        its runs exit nonzero: one that some runs catch and
+                        others do not is "caught by 1 of 2 runs", and the
+                        exit is 3. With no patch applied every run has to
+                        pass. HUNK_ROUND is the run's number. For a build that
+                        caches a result, where a break can fail once and pass
+                        from the cache. Refused with --measure. (1)
   --isolated            With --try: copy --root to a temporary directory once
                         every patch is known to apply, and apply and run there,
                         so nothing else that reads the tree sees a patch. The
@@ -387,6 +397,7 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 		build        = fs.String("build", "", "")
 		measure      = fs.Bool("measure", false, "")
 		rounds       = fs.Int("rounds", 1, "")
+		runs         = fs.Int("runs", 1, "")
 		isolated     = fs.Bool("isolated", false, "")
 		inverseTo    = fs.String("inverse-to", "", "")
 		verifyFormat = fs.Bool("verify-may-format", false, "")
@@ -544,20 +555,31 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 			`one command can build first itself, as in "BUILD && TEST"`), "")
 	}
 	// --measure is a way of running --each (#154), and --rounds a way of
-	// running --measure.
-	roundsGiven := false
+	// running --measure. --runs is a way of running --each that scores, which
+	// --measure does not (#198).
+	roundsGiven, runsGiven := false, false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "rounds" {
+		switch f.Name {
+		case "rounds":
 			roundsGiven = true
+		case "runs":
+			runsGiven = true
 		}
 	})
 	switch {
 	case *measure && !*each:
 		return fail(exitUsage, errors.New("--measure reports every run of --try CMD --each, and does nothing without --each"), "")
 	case roundsGiven && !*measure:
-		return fail(exitUsage, errors.New("--rounds repeats a --measure run, and does nothing without --measure"), "")
+		return fail(exitUsage, errors.New("--rounds repeats a --measure run, and does nothing without --measure; "+
+			"--runs N runs each patch's command N times under --try CMD --each"), "")
 	case *rounds < 1:
 		return fail(exitUsage, fmt.Errorf("--rounds must be at least 1, not %d", *rounds), "")
+	case runsGiven && !*each:
+		return fail(exitUsage, errors.New("--runs runs each patch's command several times under --try CMD --each, and does nothing without --each"), "")
+	case runsGiven && *measure:
+		return fail(exitUsage, errors.New("--runs and --measure cannot both be set; --rounds repeats a --measure run"), "")
+	case *runs < 1:
+		return fail(exitUsage, fmt.Errorf("--runs must be at least 1, not %d", *runs), "")
 	}
 	// --count counts the lines of each run's output that match it (#189), and
 	// only --each has runs whose counts tell one patch from another.
@@ -771,7 +793,7 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 			names: fs.Args(), command: *try, build: *build, marker: *marker, opt: opt, allowStrays: *allowStrays,
 			timeout: timeout, verifyLines: *verifyLines, everyTail: linesGiven, verifyFormat: *verifyFormat,
 			dryRun: *dryRun, asJSON: *asJSON, quiet: *quiet, isolated: *isolated, links: beside, letGo: unlock,
-			measure: *measure, rounds: *rounds, count: counter, rootArgs: rootArgs(*root, *allowOutside),
+			measure: *measure, rounds: *rounds, count: counter, rootArgs: rootArgs(*root, *allowOutside), runs: *runs,
 		}, tree, stdout, stderr, interrupted)
 	}
 
@@ -965,6 +987,17 @@ func runVerify(txn *Txn, tree *Tree, command string, lines int, keep, mayFormat 
 // said. A command that cannot start still gets the batch put back, and is exit
 // 5 through the error, reported like any other.
 func runTry(txn *Txn, tree *Tree, command string, lines int, mayFormat bool, stop Stop, env ...string) (*Verify, error) {
+	v, err := tryRunning(txn, tree, command, lines, mayFormat, stop, env...)
+	if err == nil {
+		v.RolledBack, v.NotRestored, v.Gone, v.Left = txn.Rollback(mayFormat)
+	}
+	return v, err
+}
+
+// tryRunning is --try's command run once, the batch left on disk after it:
+// runTry's run, and each of --each's --runs (#198). One that cannot start
+// puts the batch back, and is exit 5 through the error.
+func tryRunning(txn *Txn, tree *Tree, command string, lines int, mayFormat bool, stop Stop, env ...string) (*Verify, error) {
 	v, err := RunVerify(command, tree.Root(), lines, stop, env...)
 	if err != nil {
 		v = &Verify{Command: command, Try: true, Applied: txn.Applied()}
@@ -975,7 +1008,6 @@ func runTry(txn *Txn, tree *Tree, command string, lines int, mayFormat bool, sto
 		v.Status = exitTimedOut
 	}
 	v.Applied = txn.Applied()
-	v.RolledBack, v.NotRestored, v.Gone, v.Left = txn.Rollback(mayFormat)
 	return v, nil
 }
 

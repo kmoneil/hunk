@@ -88,6 +88,11 @@ type Verify struct {
 	// there, so it has nothing left alone; under --each, a file left alone is
 	// in the copy, and the report says so.
 	Isolated bool
+
+	// Run is which of the Runs of one check this is, under --each --runs
+	// (#198): what says "on run 2 of 3" in its sentences and above its
+	// output. Both are zero where a check has one run.
+	Run, Runs int
 }
 
 // A NotRestored is a file rollback left alone because something rewrote it
@@ -766,6 +771,10 @@ func writeTranscript(w io.Writer, v *Verify) {
 // aftermath lines belong to the patch's own line.
 func writeCommandOutput(w io.Writer, v *Verify) {
 	fmt.Fprintf(w, "\n$ %s\n", v.Command)
+	if v.Runs > 1 {
+		// Which run, under --runs (#198): each prints its own.
+		fmt.Fprintf(w, "(run %d of %d)\n", v.Run, v.Runs)
+	}
 	// The command's output is shown as a span line is, a control character by
 	// name: printed raw until 2026-10-07, a build log could clear the screen or
 	// set the title of the terminal reading the report.
@@ -1036,6 +1045,7 @@ type jsonEach struct {
 	Count            string          `json:"count,omitempty"`
 	Measure          bool            `json:"measure,omitempty"`
 	Rounds           int             `json:"rounds,omitempty"`
+	Runs             int             `json:"runs,omitempty"`
 	Baseline         *jsonEachRun    `json:"baseline,omitempty"`
 	TryBaseline      *jsonEachRun    `json:"try_baseline,omitempty"`
 	BaselineAfter    *jsonEachRun    `json:"baseline_after,omitempty"`
@@ -1058,6 +1068,9 @@ type jsonEachRun struct {
 	Matched *int     `json:"matched,omitempty"`
 	Output  []string `json:"output,omitempty"`
 	jsonEnded
+	// Runs is every run of the check under --runs (#198), its own fields
+	// those of the last.
+	Runs []jsonEachRun `json:"runs,omitempty"`
 }
 
 // jsonEachPatch is one patch of an --each run. ran says whether its command
@@ -1073,9 +1086,13 @@ type jsonEachRun struct {
 // matched is --count's (#189), a pointer as status is: 0 lines matched is a
 // catch by something other than the pattern, and absent is no --count.
 type jsonEachPatch struct {
-	Patch       string        `json:"patch"`
-	Base        bool          `json:"base,omitempty"`
-	Round       int           `json:"round,omitempty"`
+	Patch string `json:"patch"`
+	Base  bool   `json:"base,omitempty"`
+	Round int    `json:"round,omitempty"`
+	// Runs is every run of the patch's command under --runs (#198); the
+	// fields beside it are the run that decides: the first that exited 0,
+	// or else the last.
+	Runs        []jsonEachRun `json:"runs,omitempty"`
 	Ran         bool          `json:"ran"`
 	Status      *int          `json:"status,omitempty"`
 	Seconds     float64       `json:"seconds,omitempty"`

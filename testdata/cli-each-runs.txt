@@ -1,0 +1,16 @@
+tried set.hunk:caught  the command exited 1 and 1 (0.0s)
+tried set.hunk:cached  the command exited 1 and 0 (0.0s); caught by 1 of 2 runs
+
+$ case "$HUNK_PATCH:$HUNK_ROUND" in *:cached:[2-9]) exit 0;; esac; grep -qx ok f.txt
+(run 1 of 2)
+
+$ case "$HUNK_PATCH:$HUNK_ROUND" in *:cached:[2-9]) exit 0;; esac; grep -qx ok f.txt
+(run 2 of 2)
+tried set.hunk:missed  the command exited 0 and 0 (0.0s)
+
+$ case "$HUNK_PATCH:$HUNK_ROUND" in *:cached:[2-9]) exit 0;; esac; grep -qx ok f.txt
+(run 1 of 2)
+
+$ case "$HUNK_PATCH:$HUNK_ROUND" in *:cached:[2-9]) exit 0;; esac; grep -qx ok f.txt
+(run 2 of 2)
+tried 3 patches and put back every file; 1 exited nonzero in each of 2 runs, 1 exited nonzero in only some runs, 1 exited 0 in each of 2 runs (0.0s)
