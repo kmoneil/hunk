@@ -270,8 +270,13 @@ func TestAPatchThatCannotBeKept(t *testing.T) {
 			t.Fatalf("exit %d, stdout %q", code, out)
 		}
 		// Last, after the verify's output and a blank line, and one line.
+		// After the output, not straight after the command: a shell may say
+		// something of the temporary directory it cannot find, as Git for
+		// Windows' bash does since the windows-2025 image of 2026-11-23
+		// ("could not find /tmp, please create!").
 		at := strings.LastIndex(errOut, "\n\nthe patch could not be kept in "+missing+": ")
-		if at < 0 || !strings.HasSuffix(errOut[:at], "\n$ false") || strings.Count(errOut[at+2:], "\n") != 1 {
+		if at < 0 || !strings.Contains(errOut[:at], "\n$ false\n") && !strings.HasSuffix(errOut[:at], "\n$ false") ||
+			strings.Count(errOut[at+2:], "\n") != 1 {
 			t.Errorf("want the line after the verify's output, and last:\n%s", errOut)
 		}
 
