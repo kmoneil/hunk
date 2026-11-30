@@ -50,7 +50,7 @@ func countFixture(t *testing.T) (root string, patch map[string]string) {
 // or "" when no line does.
 func eachLineFor(out, path string) string {
 	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "tried ") && strings.Contains(l, path+" ") {
+		if strings.HasPrefix(l, "tried ") && strings.Contains(l, " "+short(path)+" ") {
 			return reTenths.ReplaceAllString(l, "(0.0s)")
 		}
 	}
@@ -199,7 +199,7 @@ func TestEachCountsTheLinesThatMatch(t *testing.T) {
 			for b, want := range c.lines {
 				got := eachLineFor(errOut, patch[b])
 				if want != "" {
-					want = "tried " + patch[b] + "  " + want
+					want = "tried " + short(patch[b]) + "  " + want
 				}
 				// Lines are padded to the longest name; the test reads the
 				// name, then the rest after its padding.

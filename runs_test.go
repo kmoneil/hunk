@@ -58,8 +58,8 @@ func runsCLI(t *testing.T, set string, args ...string) (code int, out, errOut st
 	// Windows separator.
 	quoted, _ := json.Marshal(dir + string(filepath.Separator))
 	clean := func(s string) string {
-		s = strings.ReplaceAll(s, dir+string(filepath.Separator), "")
-		s = strings.ReplaceAll(s, string(quoted[1:len(quoted)-1]), "")
+		s = strings.ReplaceAll(s, dir+string(filepath.Separator), "$DIR/")
+		s = strings.ReplaceAll(s, string(quoted[1:len(quoted)-1]), "$DIR/")
 		return reTenths.ReplaceAllString(s, "(0.0s)")
 	}
 	return code, clean(out), clean(errOut)

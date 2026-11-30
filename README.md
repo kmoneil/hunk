@@ -793,6 +793,23 @@ one name, content above the first heading, a heading with nothing under it.
 Only `--each` reads the heading, and a plain apply of a file holding one is
 refused, exit 1, so a break set is never applied whole by accident.
 
+A set kept outside the tree, in a directory `mktemp -d` made, is named by an
+absolute path, and the part of each line that tells one patch from another
+would come after it. So where every patch was given by an absolute path and
+they share a directory below the root, the lines leave it out and say it once,
+before the first line that names a patch:
+
+```
+patches in /var/folders/rb/x1/T/tmp.7wpB70kdLt/
+tried breaks.hunk:one-break      the command exited 1 (0.0s)
+tried breaks.hunk:another-break  the command exited 1 (0.0s)
+```
+
+The dry run's lines, the `--measure` table's columns and the summary's
+`stopped at` and `not tried` name patches the same way. A warning and a
+refusal before the first patch stand alone, so they give the whole path, and
+so do `--json` and `HUNK_PATCH`. Names given relative are printed as given.
+
 A patch that edits a break set quotes lines like `@@ patch` and `@@ old`, so
 give it another `--marker`. Without one those lines are directives, and every
 refusal they cause names `--marker`: an `@@ old` they leave empty or without

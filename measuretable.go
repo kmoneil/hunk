@@ -209,9 +209,11 @@ func unitRune(r rune) bool {
 }
 
 // measureTable is the table: its sides' names, base first, and its rows.
+// labels are the names as the text heads its columns, without the directory
+// every patch shares (#200); sides are whole, for --json.
 type measureTable struct {
-	sides []string
-	rows  []*measureRow
+	sides, labels []string
+	rows          []*measureRow
 }
 
 // measureRow is one number of one kind of line, and its samples on each
@@ -260,6 +262,7 @@ func measureTableOf(runs []*eachPatch, perRound int) *measureTable {
 	t := &measureTable{}
 	for _, ep := range runs[:perRound] {
 		t.sides = append(t.sides, ep.name)
+		t.labels = append(t.labels, ep.name[ep.cut:])
 	}
 	type key struct {
 		shape string
@@ -380,8 +383,8 @@ func (r *measureRow) ratio(side int) (float64, bool) {
 // was the same in every run is left out, and a line after the rows says how
 // many were; where every row was, that line is all there is.
 func (t *measureTable) write(w io.Writer) {
-	header := []string{"", showControls(t.sides[0])}
-	for _, s := range t.sides[1:] {
+	header := []string{"", showControls(t.labels[0])}
+	for _, s := range t.labels[1:] {
 		header = append(header, showControls(s), "")
 	}
 	grid := [][]string{header}

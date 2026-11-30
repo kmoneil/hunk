@@ -1378,6 +1378,6 @@ func TestASlipGoldens(t *testing.T) {
 		if code := cli([]string{"--root", root, "--try", "grep -qx a a.txt", "--each", p1}, strings.NewReader(""), &both, &both); code != exitOK {
 			t.Fatalf("exit %d: %s", code, both.String())
 		}
-		golden(t, "cli-each-slip", reTenths.ReplaceAllString(strings.ReplaceAll(both.String(), filepath.Dir(p1)+string(filepath.Separator), ""), "(0.0s)"))
+		golden(t, "cli-each-slip", reTenths.ReplaceAllString(strings.ReplaceAll(both.String(), filepath.Dir(p1)+string(filepath.Separator), "$DIR/"), "(0.0s)"))
 	})
 }

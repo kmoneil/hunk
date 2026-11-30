@@ -272,9 +272,9 @@ func TestABreakSetIsTriedPatchByPatch(t *testing.T) {
 		}
 		assertUnchanged(t, root, before)
 		for _, line := range []string{
-			"tried " + set + ":m01-alpha",
-			"tried " + set + ":m02-beta",
-			"tried " + plain,
+			"tried " + short(set) + ":m01-alpha",
+			"tried " + short(set) + ":m02-beta",
+			"tried " + short(plain),
 		} {
 			if !strings.Contains(errOut, line) {
 				t.Errorf("stderr has no %q:\n%s", line, errOut)
@@ -296,7 +296,7 @@ func TestABreakSetIsTriedPatchByPatch(t *testing.T) {
 		}
 		missed := ""
 		for line := range strings.Lines(errOut) {
-			if strings.Contains(line, set+":m02-beta") {
+			if strings.Contains(line, short(set)+":m02-beta") {
 				missed = line
 			}
 		}
@@ -341,7 +341,7 @@ func TestABreakSetIsTriedPatchByPatch(t *testing.T) {
 			t.Errorf("the command ran %d times under --dry-run", n)
 		}
 		assertUnchanged(t, root, before)
-		for _, want := range []string{set + ":m01-alpha", set + ":m02-beta", "3 patches would apply"} {
+		for _, want := range []string{short(set) + ":m01-alpha", short(set) + ":m02-beta", "3 patches would apply"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("stdout has no %q:\n%s", want, out)
 			}

@@ -131,6 +131,9 @@ type eachConfig struct {
 	// rootArgs is the --root and --allow-outside-root the patch that takes a
 	// patch back out of a file left alone is applied with (#197).
 	rootArgs []string
+	// heading says the directory the lines leave out of every patch's name
+	// (#200), once; nil until the patches are read.
+	heading *heading
 	// runs is --runs (#198), 1 unless given: how many times the command runs
 	// with no patch applied, before and after, and under each patch.
 	runs int
@@ -146,7 +149,11 @@ const eachBase = "base"
 // parsed form, and what happened to it.
 type eachPatch struct {
 	name string
-	p    *Patch
+	// cut is how much of name the text leaves out: the directory every
+	// patch shares, which the run says once (#200). 0 where it shows names
+	// whole.
+	cut int
+	p   *Patch
 	// loadErr is a read or parse failure, found before anything is validated.
 	loadErr error
 	// failures is the preflight's refusal, or a mid-run one, either of which
@@ -200,7 +207,7 @@ func (ep *eachPatch) inRound(name string) string {
 // shown is the entry's name as the text prints it, with its round where it
 // has one that says something.
 func (ep *eachPatch) shown() string {
-	return ep.inRound(showControls(ep.name))
+	return ep.inRound(ep.label())
 }
 
 // measureRuns is a --measure run's entries in the order they run (#154): in
@@ -212,7 +219,7 @@ func measureRuns(patches []*eachPatch, rounds int) []*eachPatch {
 	for r := 1; r <= rounds; r++ {
 		runs = append(runs, &eachPatch{name: eachBase, base: true, round: r, rounds: rounds})
 		for i, ep := range patches {
-			run := &eachPatch{name: ep.name, p: ep.p, round: r, rounds: rounds, side: i + 1}
+			run := &eachPatch{name: ep.name, cut: ep.cut, p: ep.p, round: r, rounds: rounds, side: i + 1}
 			if r == 1 {
 				run.res = ep.res
 			}
@@ -271,6 +278,12 @@ func runEach(cfg eachConfig, tree *Tree, stdout, stderr io.Writer, interrupted *
 			}
 			ep.p = p
 		}
+	}
+	// The directory every patch shares, said once and left out of each
+	// name in the lines (#200).
+	cfg.heading = &heading{dir: sharedDir(cfg.names)}
+	for _, ep := range patches {
+		ep.cut = len(cfg.heading.dir)
 	}
 	o, e := &tally{w: stdout}, &tally{w: stderr}
 	code := eachLoaded(cfg, patches, tree, o, e, interrupted)
@@ -399,9 +412,10 @@ func eachDryRun(cfg eachConfig, patches []*eachPatch, stdout io.Writer) int {
 	}
 	width := eachNameWidth(patches)
 	hunks, added, removed := 0, 0, 0
+	cfg.heading.write(stdout)
 	for _, ep := range patches {
 		fmt.Fprintf(stdout, "%-*s  %s, +%d -%d\n",
-			width, showControls(ep.name), count(ep.res.Hunks, "hunk"), ep.res.Added(), ep.res.Removed())
+			width, ep.label(), count(ep.res.Hunks, "hunk"), ep.res.Added(), ep.res.Removed())
 		hunks += ep.res.Hunks
 		added += ep.res.Added()
 		removed += ep.res.Removed()
@@ -937,6 +951,9 @@ func writeEachEnd(cfg eachConfig, patches []*eachPatch, o eachOutcome, code int,
 	// could not put back, each of which the loop could not print.
 	if o.stopAt >= 0 {
 		ep := patches[o.stopAt]
+		// The story names the patch, as the summary does, maybe before any
+		// line has.
+		cfg.heading.write(stderr)
 		switch {
 		case len(ep.failures) > 0:
 			fmt.Fprintf(stderr, "hunk: %s no longer applies; the preflight matched every patch, so the tree has changed since the run began: by the command, or by another writer\n", ep.shown())
@@ -1001,6 +1018,7 @@ func writeEachEnd(cfg eachConfig, patches []*eachPatch, o eachOutcome, code int,
 			what += fmt.Sprintf(" in %d rounds", cfg.rounds)
 		}
 		if cfg.table != nil && len(cfg.table.rows) > 0 {
+			cfg.heading.write(w)
 			cfg.table.write(w)
 		}
 		fmt.Fprintf(w, "tried %s %s; %s (%.1fs)\n", what, where, measureVerdict(o), o.seconds)
@@ -1054,7 +1072,8 @@ func writeEachLine(cfg eachConfig, w io.Writer, width int, ep *eachPatch) {
 	if cfg.quiet && !actionable {
 		return
 	}
-	fmt.Fprintf(w, "tried %-*s  ", width, showControls(ep.name))
+	cfg.heading.write(w)
+	fmt.Fprintf(w, "tried %-*s  ", width, ep.label())
 	if ep.rounds > 1 {
 		fmt.Fprintf(w, "round %-*d  ", len(strconv.Itoa(ep.rounds)), ep.round)
 	}
@@ -1118,7 +1137,12 @@ func writeEachLine(cfg eachConfig, w io.Writer, width int, ep *eachPatch) {
 // has been told above it.
 func eachStopClause(patches []*eachPatch, o eachOutcome) string {
 	ep := patches[o.stopAt]
-	name := ep.shown()
+	return stopClause(ep, o, ep.shown())
+}
+
+// stopClause is the reason for stopping at ep, named name: as the lines name
+// it in the text, and in full in --json (#200).
+func stopClause(ep *eachPatch, o eachOutcome, name string) string {
 	where := ""
 	if o.inCopy {
 		where = " in the copy"
@@ -1152,7 +1176,7 @@ func eachStopReason(patches []*eachPatch, o eachOutcome) string {
 	case o.stopErr != nil:
 		return fmt.Sprintf("at %s: %v", ep.inRound(ep.name), o.stopErr)
 	}
-	return eachStopClause(patches, o)
+	return stopClause(ep, o, ep.inRound(showControls(ep.name)))
 }
 
 // eachAfterClause is the summary's word on the run on the tree as it is after
@@ -1223,13 +1247,13 @@ func eachVerdict(tried, zeros, timeouts, notBuilt, unmatched, partial, runs int)
 	return strings.Join(parts, ", ")
 }
 
-// eachNotTried is every patch the stop left untried, in order, shown as a
-// path is.
+// eachNotTried is every patch the stop left untried, in order, as the lines
+// name it.
 func eachNotTried(patches []*eachPatch) []string {
 	var names []string
 	for _, ep := range patches {
 		if ep.outcome() == nil && len(ep.failures) == 0 && ep.loadErr == nil {
-			names = append(names, showControls(ep.name))
+			names = append(names, ep.label())
 		}
 	}
 	return names
@@ -1240,7 +1264,7 @@ func eachNotTried(patches []*eachPatch) []string {
 func eachNameWidth(patches []*eachPatch) int {
 	width := 0
 	for _, ep := range patches {
-		width = max(width, utf8.RuneCountInString(showControls(ep.name)))
+		width = max(width, utf8.RuneCountInString(ep.label()))
 	}
 	return width
 }

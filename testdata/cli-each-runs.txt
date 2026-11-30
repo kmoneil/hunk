@@ -1,3 +1,4 @@
+patches in $DIR/
 tried set.hunk:caught  the command exited 1 and 1 (0.0s)
 tried set.hunk:cached  the command exited 1 and 0 (0.0s); caught by 1 of 2 runs
 

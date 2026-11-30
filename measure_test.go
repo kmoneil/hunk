@@ -128,9 +128,9 @@ func TestMeasureRunsBaseThenEachPatchInEveryRound(t *testing.T) {
 		if !strings.HasPrefix(out, "tried base and 2 patches in 3 rounds and put back every file; every command exited 0 (") {
 			t.Errorf("stdout = %q", out)
 		}
-		width := len(patches[0])
+		width := len(short(patches[0]))
 		for r := 1; r <= 3; r++ {
-			for _, name := range []string{"base", patches[0], patches[1]} {
+			for _, name := range []string{"base", short(patches[0]), short(patches[1])} {
 				line := fmt.Sprintf("tried %-*s  round %d  the command exited 0 (", width, name, r)
 				if !strings.Contains(errOut, line) {
 					t.Errorf("stderr lacks %q: %q", line, errOut)
@@ -148,10 +148,10 @@ func TestMeasureRunsBaseThenEachPatchInEveryRound(t *testing.T) {
 		}
 		code, _, errOut = runCLI(t, root,
 			[]string{"--try", "true", "--measure", "--rounds", "10", "--each", patches[0]}, "")
-		width := len(patches[0])
+		width := len(short(patches[0]))
 		for _, line := range []string{
 			fmt.Sprintf("tried %-*s  round 1   the command", width, "base"),
-			fmt.Sprintf("tried %-*s  round 10  the command", width, patches[0]),
+			fmt.Sprintf("tried %-*s  round 10  the command", width, short(patches[0])),
 		} {
 			if code != exitOK || !strings.Contains(errOut, line) {
 				t.Errorf("exit %d, stderr lacks %q: %q", code, line, errOut)
@@ -430,8 +430,11 @@ func TestMeasureQuiet(t *testing.T) {
 		if code != exitVerifyFailed || out != "" {
 			t.Fatalf("exit %d, stdout %q", code, out)
 		}
-		if strings.Count(errOut, "\ntried ") != 1 || !strings.HasPrefix(errOut, "tried "+patches[0]) ||
-			!strings.Contains(errOut, "tried base and 2 patches and put back every file; 2 exited 0, 1 timed out") {
+		// Under --quiet the patches' directory comes just before the first
+		// line that prints (#200).
+		lines, ok := strings.CutPrefix(errOut, headingLine(patches[0]))
+		if !ok || strings.Count(lines, "\ntried ") != 1 || !strings.HasPrefix(lines, "tried "+short(patches[0])) ||
+			!strings.Contains(lines, "tried base and 2 patches and put back every file; 2 exited 0, 1 timed out") {
 			t.Errorf("stderr = %q", errOut)
 		}
 	})
@@ -641,7 +644,7 @@ func TestMeasureStops(t *testing.T) {
 		if n := markerLines(t, mark); n != 2 {
 			t.Errorf("the command ran %d times, want 2", n)
 		}
-		want := "tried 1 of 6 runs; stopped at " + patches[0] + " in round 1: 1 file was not restored; 4 runs not tried\n"
+		want := "tried 1 of 6 runs; stopped at " + short(patches[0]) + " in round 1: 1 file was not restored; 4 runs not tried\n"
 		if !strings.HasSuffix(errOut, want) || strings.Contains(errOut, "not tried: ") {
 			t.Errorf("stderr = %q", errOut)
 		}
@@ -657,8 +660,8 @@ func TestMeasureStops(t *testing.T) {
 			t.Fatalf("exit %d, want 2: %s%s", code, out, errOut)
 		}
 		for _, want := range []string{
-			"hunk: " + patches[0] + " in round 2 no longer applies; the preflight matched every patch",
-			"tried 3 of 4 runs; stopped at " + patches[0] + " in round 2\n",
+			"hunk: " + short(patches[0]) + " in round 2 no longer applies; the preflight matched every patch",
+			"tried 3 of 4 runs; stopped at " + short(patches[0]) + " in round 2\n",
 		} {
 			if !strings.Contains(errOut, want) {
 				t.Errorf("stderr lacks %q: %q", want, errOut)
@@ -681,8 +684,8 @@ func TestMeasureStops(t *testing.T) {
 			t.Fatalf("exit %d, want 5: %s%s", code, out, errOut)
 		}
 		for _, want := range []string{
-			"hunk: at " + patches[0] + " in round 1: could not run the --try command",
-			"tried 1 of 4 runs; stopped at " + patches[0] + " in round 1; 2 runs not tried\n",
+			"hunk: at " + short(patches[0]) + " in round 1: could not run the --try command",
+			"tried 1 of 4 runs; stopped at " + short(patches[0]) + " in round 1; 2 runs not tried\n",
 		} {
 			if !strings.Contains(errOut, want) {
 				t.Errorf("stderr lacks %q: %q", want, errOut)
