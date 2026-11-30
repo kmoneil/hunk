@@ -834,6 +834,7 @@ var reportGoldens = map[string]int{
 	"cli-mistyped-delimiter-refused-json":       1,
 	"cli-mistyped-delimiter-refused-every-line": 1,
 	"cli-each-mistyped-delimiter-refused":       1,
+	"cli-each-runs":                             3,
 	"cli-parse-missing-space":                   1,
 	"cli-parse-missing-space-json":              1,
 	"cli-parse-not-ascii-space":                 1,

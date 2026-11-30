@@ -841,6 +841,36 @@ In `--json`, `each.count` is the pattern, and every run of the command has
 `--count` given twice, and `--count` without `--each` are refused, exit 1,
 nothing run.
 
+Where the command can pass a break the second time it sees it, as a build that
+caches a step's result can, a single failing run does not show the break was
+caught. Give `--runs N`, and the command runs N times back to back wherever it
+ran once: with no patch applied before the first patch and after the last,
+where every run has to pass, and under each patch, which counts as caught only
+when all N runs exit nonzero. `--build` still runs once each time, and
+`HUNK_ROUND` is the run's number, so one command can keep every run's output:
+
+```sh
+hunk --try 'zig build test' --build 'zig build' --runs 2 --each plants.hunk
+```
+
+```
+tried plants.hunk:unused-var  the command exited 1 and 1 (8.2s)
+tried plants.hunk:cached      the command exited 1 and 0 (5.9s); caught by 1 of 2 runs
+tried 2 patches and put back every file; 1 exited nonzero in each of 2 runs, 1 exited nonzero in only some runs (14.1s)
+```
+
+A patch some runs caught and others did not makes the exit 3, as a break that
+passed does. A run that timed out, was interrupted or could not start ends that
+patch's runs, and its line says which run it was; a check with no patch
+applied stops at the first run that fails, and its refusal says which.
+`--verify-lines` prints every run's tail, each under `(run 1 of 2)`, and under
+a patch that any run passed it prints them without being asked. `--count`
+counts each run, `3 and 0 lines matched`. In `--json`, `each.runs` is N, and
+each patch and each run on the tree as it is has `runs`, every run in order;
+a patch's own `status` and `output` are those of its first run that exited 0,
+or else its last. `--runs` without `--each`, with `--measure`, or below 1 is
+refused, exit 1, nothing run.
+
 To keep every patch's whole output, let the command name a file for it. Each
 run's build and command get `HUNK_PATCH` in their environment, the patch as its
 line names it, or `base` for a run with no patch applied, and `HUNK_ROUND`, the

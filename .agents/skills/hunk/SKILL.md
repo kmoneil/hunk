@@ -584,6 +584,16 @@ something other than a failing test, a panic or a compile error that a
 missing `--build` let through, and the summary counts those: read their
 output. The exit does not change.
 
+**When the build caches a step's result, add `--runs N`**, rather than a
+command that runs the suite twice and inverts its exit. A cached step can fail
+a break once and pass it the next time, so one failing run proves nothing.
+Under `--runs 2` the command runs twice back to back with no patch applied,
+before the first patch and after the last, and both must pass; and twice under
+each patch, which is caught only when both runs exit nonzero. A patch one run
+caught and the other passed reads `caught by 1 of 2 runs`, and the exit is 3.
+`--build` still runs once, `HUNK_ROUND` is the run's number, and `--json` has
+every run in `runs`.
+
 **In a compiled language, add `--build CMD`.** A break that does not compile
 makes the test command exit nonzero, so `--each` alone scores it as caught: Zig
 and Go exit 1 for a compile error as for a failing test, and deleting one line

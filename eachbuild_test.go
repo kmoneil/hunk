@@ -777,7 +777,7 @@ func TestEachVerdictCountsEveryKind(t *testing.T) {
 		{4, 1, 0, 1, 1, "2 exited nonzero, 1 with no line matched, 1 exited 0, 1 did not build"},
 	}
 	for _, c := range cases {
-		if got := eachVerdict(c.tried, c.zeros, c.timeouts, c.notBuilt, c.unmatched); got != c.want {
+		if got := eachVerdict(c.tried, c.zeros, c.timeouts, c.notBuilt, c.unmatched, 0, 1); got != c.want {
 			t.Errorf("eachVerdict(%d, %d, %d, %d, %d) = %q, want %q", c.tried, c.zeros, c.timeouts, c.notBuilt, c.unmatched, got, c.want)
 		}
 	}

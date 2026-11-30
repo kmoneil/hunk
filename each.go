@@ -74,6 +74,11 @@ package main
 // A command that exited nonzero with no line matched was stopped by something
 // other than what the pattern names, and the summary counts those; the exit
 // is as without it, since a count is a report and not a verdict.
+//
+// --runs N, from issue #198, runs the command N times wherever it runs once,
+// back to back, and a patch is caught only when every run exits nonzero: a
+// build that caches a step's result can fail a break once and pass it from
+// the cache (runs.go).
 
 import (
 	"errors"
@@ -126,6 +131,9 @@ type eachConfig struct {
 	// rootArgs is the --root and --allow-outside-root the patch that takes a
 	// patch back out of a file left alone is applied with (#197).
 	rootArgs []string
+	// runs is --runs (#198), 1 unless given: how many times the command runs
+	// with no patch applied, before and after, and under each patch.
+	runs int
 }
 
 // eachBase is the name of a run with no patch applied: in HUNK_PATCH under
@@ -163,6 +171,9 @@ type eachPatch struct {
 	// what goes in it (#163).
 	side    int
 	figures []figure
+	// runs is every run of the command, in order, the last of them v: one,
+	// or under --runs as many as ran (#198). Empty where none ran.
+	runs []*Verify
 }
 
 // env is what an --each run's build and command get in their environment: the
@@ -421,7 +432,7 @@ func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io
 	width := eachNameWidth(patches)
 	start := time.Now()
 
-	tried, zeros, timeouts, notBuilt, unmatched := 0, 0, 0, 0, 0
+	tried, zeros, timeouts, notBuilt, unmatched, partial := 0, 0, 0, 0, 0, 0
 	stopAt := -1      // index of the patch the run stopped at, -1 for none
 	var stopErr error // a mid-run refusal or I/O failure, reported before the summary
 	var sig os.Signal // the signal that ended the run, re-raised by main
@@ -479,13 +490,13 @@ func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io
 		// The command on the tree as it is, after the build's, which is the
 		// more precise refusal when the tree does not build: one that fails
 		// here, every patch would read as caught.
-		c, err := runOnTheTree(cfg.command, cfg.commandLines(), cfg, tree, stop, baseEnv...)
+		cs, err := baseRuns(cfg, tree, stop)
 		if err != nil {
 			return eachBaselineRefused(cfg, patches, bases, nil,
 				fmt.Sprintf("could not run the --try command: %v; nothing was tried", err), exitIO, stdout, stderr)
 		}
-		cfg.read(c)
-		bases.command = c
+		c := cs[len(cs)-1]
+		bases.command, bases.commandRuns = c, cs
 		switch {
 		case c.Signal != nil:
 			sig, stopAt, todo = c.Signal, 0, nil
@@ -531,6 +542,10 @@ func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io
 				v.Isolated = cfg.inCopy
 			}
 		}
+		// Each run is read once, the last as ep.v.
+		for _, r := range ep.runs[:max(len(ep.runs)-1, 0)] {
+			cfg.read(r)
+		}
 		ep.figures = cfg.read(ep.v)
 		writeEachLine(cfg, stderr, width, ep)
 		if tryErr != nil {
@@ -551,19 +566,23 @@ func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io
 			break
 		}
 		tried++
-		switch {
+		// A run that timed out ended the patch's runs, so it is the last.
+		// Of the rest, a patch is caught only when no run passed (#198).
+		switch passes := ep.passes(); {
 		case ep.v == nil:
 			notBuilt++
 		case v.TimedOut > 0:
 			timeouts++
-		case v.Status == 0:
+		case passes == len(ep.runs):
 			zeros++
-		case v.Matched != nil && *v.Matched == 0:
+		case passes > 0:
+			partial++
+		case ep.unmatched():
 			unmatched++
 		}
 	}
 	o := eachOutcome{
-		tried: tried, zeros: zeros, timeouts: timeouts, notBuilt: notBuilt, unmatched: unmatched,
+		tried: tried, zeros: zeros, timeouts: timeouts, notBuilt: notBuilt, unmatched: unmatched, partial: partial,
 		stopAt: stopAt, stopErr: stopErr, sig: sig, inCopy: cfg.inCopy, measure: cfg.measure,
 	}
 	if stopAt < 0 && o.caught() > 0 && !cfg.measure {
@@ -616,9 +635,7 @@ func tryOne(cfg eachConfig, ep *eachPatch, txn *Txn, tree *Tree, sigs chan os.Si
 			return nil
 		}
 	}
-	v, err := runTry(txn, tree, cfg.command, cfg.commandLines(), cfg.verifyFormat, stop, ep.env()...)
-	ep.v = v
-	return err
+	return runCommand(cfg, ep, txn, tree, stop)
 }
 
 // commandLines is how many lines of a run's command output to keep: every
@@ -699,7 +716,7 @@ func tryBase(cfg eachConfig, ep *eachPatch, tree *Tree, sigs chan os.Signal, sto
 		ep.v = &Verify{Command: cfg.command}
 		return fmt.Errorf("could not run the --try command: %w; no patch was applied", err)
 	}
-	ep.v = v
+	ep.v, ep.runs = v, []*Verify{v}
 	return nil
 }
 
@@ -753,12 +770,12 @@ func eachAfter(cfg eachConfig, tree *Tree, stop Stop, bases *eachBaselines) (os.
 			return b.Signal, nil
 		}
 	}
-	c, err := runOnTheTree(cfg.command, cfg.commandLines(), cfg, tree, stop, baseEnv...)
+	cs, err := baseRuns(cfg, tree, stop)
 	if err != nil {
 		return nil, &afterCannotStart{who: "the --try command", err: err}
 	}
-	cfg.read(c)
-	bases.commandAfter = c
+	c := cs[len(cs)-1]
+	bases.commandAfter, bases.commandAfterRuns = c, cs
 	return c.Signal, nil
 }
 
@@ -775,10 +792,13 @@ func (e *afterCannotStart) Error() string {
 
 // eachBaselines is the runs on the tree as it is: --build's where there is
 // one, then the command's, before the first patch, and the same pair after
-// the last (#110). Each is nil where it did not run.
+// the last (#110). Each is nil where it did not run. Under --runs (#198) the
+// command's are its last run, the one that decides, and every run is in
+// commandRuns and commandAfterRuns.
 type eachBaselines struct {
-	build, command           *Verify
-	buildAfter, commandAfter *Verify
+	build, command                *Verify
+	buildAfter, commandAfter      *Verify
+	commandRuns, commandAfterRuns []*Verify
 }
 
 // failedAfter is the run after the last patch that ended by itself or by the
@@ -796,12 +816,13 @@ func (b eachBaselines) failedAfter() (*Verify, string) {
 }
 
 // endedHow is how a run on the tree as it is ended without passing, in the
-// words the sentences about it use: "exited 5", "timed out after 1s".
+// words the sentences about it use: "exited 5", "timed out after 1s", and
+// under --runs which run it was, "exited 5 on run 2 of 3" (#198).
 func endedHow(b *Verify) string {
 	if b.TimedOut > 0 {
-		return "timed out after " + shortDuration(b.TimedOut)
+		return "timed out after " + shortDuration(b.TimedOut) + onRun(b)
 	}
-	return fmt.Sprintf("exited %d", b.Status)
+	return fmt.Sprintf("exited %d", b.Status) + onRun(b)
 }
 
 // baselineFailure is why a run on the tree as it is refused the run: who ran,
@@ -854,6 +875,7 @@ type eachOutcome struct {
 	tried, zeros, timeouts int
 	notBuilt               int   // patches whose --build failed, their command not run
 	unmatched              int   // caught patches none of whose lines matched --count (#189)
+	partial                int   // patches some runs caught and others did not, under --runs (#198)
 	stopAt                 int   // index of the patch the run stopped at, -1 for none
 	stopErr                error // a mid-run refusal or I/O failure
 	sig                    os.Signal
@@ -865,10 +887,10 @@ type eachOutcome struct {
 }
 
 // caught is how many patches the command caught: tried, and neither passed,
-// timed out nor failed to build. Under --measure, how many runs exited
-// nonzero, which is not a catch there.
+// timed out nor failed to build, and under --runs caught by every run. Under
+// --measure, how many runs exited nonzero, which is not a catch there.
 func (o eachOutcome) caught() int {
-	return o.tried - o.zeros - o.timeouts - o.notBuilt
+	return o.tried - o.zeros - o.timeouts - o.notBuilt - o.partial
 }
 
 // eachExit is §4.3's exit: the run's own, never a command's.
@@ -889,12 +911,13 @@ func eachExit(patches []*eachPatch, o eachOutcome) int {
 	case o.afterErr != nil:
 		// As the same failure before the first patch is: I/O.
 		return exitIO
-	case o.timeouts > 0 || o.notBuilt > 0 || (o.zeros > 0 && !o.measure):
+	case o.timeouts > 0 || o.notBuilt > 0 || o.partial > 0 || (o.zeros > 0 && !o.measure):
 		// As a verify that went against the caller exits: the tree is back in
 		// place, and the verdict is the news (§4.3). A patch that did not
-		// build was shown nothing, so it is not a catch either. Under
-		// --measure a command's status is no verdict, but a run that timed
-		// out or did not build is a measurement missing (#154).
+		// build was shown nothing, so it is not a catch either, and nor is
+		// one that some of its runs passed (#198). Under --measure a
+		// command's status is no verdict, but a run that timed out or did not
+		// build is a measurement missing (#154).
 		return exitVerifyFailed
 	}
 	if failed, _ := o.bases.failedAfter(); failed != nil {
@@ -983,7 +1006,7 @@ func writeEachEnd(cfg eachConfig, patches []*eachPatch, o eachOutcome, code int,
 		fmt.Fprintf(w, "tried %s %s; %s (%.1fs)\n", what, where, measureVerdict(o), o.seconds)
 	default:
 		fmt.Fprintf(w, "tried %s %s; %s%s (%.1fs)\n",
-			patchCount(o.tried), where, eachVerdict(o.tried, o.zeros, o.timeouts, o.notBuilt, o.unmatched), eachAfterClause(o), o.seconds)
+			patchCount(o.tried), where, eachVerdict(o.tried, o.zeros, o.timeouts, o.notBuilt, o.unmatched, o.partial, cfg.runs), eachAfterClause(o), o.seconds)
 	}
 }
 
@@ -1026,7 +1049,7 @@ func writeEachLine(cfg eachConfig, w io.Writer, width int, ep *eachPatch) {
 	// notBuilt is a build that ended by itself or by --timeout, not by a
 	// signal and not for want of a shell.
 	notBuilt := what == "build" && v.Ran && v.Signal == nil
-	actionable := v.Signal != nil || v.TimedOut > 0 || (v.Ran && v.Status == 0 && !cfg.measure) || notBuilt ||
+	actionable := v.Signal != nil || v.TimedOut > 0 || (ep.passes() > 0 && !cfg.measure) || notBuilt ||
 		len(v.NotRestored) > 0 || len(v.Gone) > 0 || len(v.Left) > 0 || !v.Ran
 	if cfg.quiet && !actionable {
 		return
@@ -1035,26 +1058,37 @@ func writeEachLine(cfg eachConfig, w io.Writer, width int, ep *eachPatch) {
 	if ep.rounds > 1 {
 		fmt.Fprintf(w, "round %-*d  ", len(strconv.Itoa(ep.rounds)), ep.round)
 	}
+	// Under --runs, which run ended the patch's runs early, and every run's
+	// status where they all ran (#198).
 	switch {
 	case v.Signal != nil && !v.Ran:
-		fmt.Fprintf(w, "interrupted by %s before the command ran", signalName(v.Signal))
+		fmt.Fprintf(w, "interrupted by %s before the command ran%s", signalName(v.Signal), onRun(v))
 	case v.Signal != nil:
-		fmt.Fprintf(w, "interrupted by %s, the %s was ended (%.1fs)", signalName(v.Signal), what, v.Seconds)
+		fmt.Fprintf(w, "interrupted by %s, the %s was ended%s (%.1fs)", signalName(v.Signal), what, onRun(v), v.Seconds)
 	case !v.Ran:
-		fmt.Fprintf(w, "the %s could not start", what)
+		fmt.Fprintf(w, "the %s could not start%s", what, onRun(v))
 	case notBuilt && v.TimedOut > 0:
 		fmt.Fprintf(w, "did not build: the build timed out after %s", shortDuration(v.TimedOut))
 	case notBuilt:
 		fmt.Fprintf(w, "did not build: the build exited %d (%.1fs)", v.Status, v.Seconds)
 	case v.TimedOut > 0:
-		fmt.Fprintf(w, "the command timed out after %s", shortDuration(v.TimedOut))
+		fmt.Fprintf(w, "the command timed out after %s%s", shortDuration(v.TimedOut), onRun(v))
+	case len(ep.runs) > 1:
+		fmt.Fprint(w, ranAll(ep.runs))
 	default:
 		fmt.Fprintf(w, "the command exited %d (%.1fs)", v.Status, v.Seconds)
 	}
 	// Under --count, how many of its lines matched (#189): a build's output
 	// is never counted, and a run a signal ended has no count.
-	if what == "command" && v.Matched != nil {
+	switch {
+	case what != "command" || v.Matched == nil:
+	case len(ep.runs) > 1:
+		fmt.Fprintf(w, ", %s", matchedAll(ep.runs))
+	default:
 		fmt.Fprintf(w, ", %s matched", count(*v.Matched, "line"))
+	}
+	if p := ep.passes(); p > 0 && p < len(ep.runs) && v.TimedOut == 0 && v.Signal == nil {
+		fmt.Fprintf(w, "; caught by %d of %d runs", len(ep.runs)-p, len(ep.runs))
 	}
 	if len(v.NotRestored) > 0 {
 		fmt.Fprintf(w, "; %s left alone", count(len(v.NotRestored), "file"))
@@ -1063,7 +1097,18 @@ func writeEachLine(cfg eachConfig, w io.Writer, width int, ep *eachPatch) {
 		}
 	}
 	fmt.Fprintln(w)
-	if notBuilt || (v.Ran && (v.TimedOut > 0 || v.Status == 0 || ((cfg.everyTail || cfg.measure) && what == "command"))) {
+	switch {
+	case what == "command" && len(ep.runs) > 1:
+		// Every run's output, each under its number, where any of them is
+		// the thing to read (#198).
+		if v.TimedOut > 0 || ep.passes() > 0 || cfg.everyTail {
+			for _, r := range ep.runs {
+				if r.Ran {
+					writeCommandOutput(w, r)
+				}
+			}
+		}
+	case notBuilt || (v.Ran && (v.TimedOut > 0 || v.Status == 0 || ((cfg.everyTail || cfg.measure) && what == "command"))):
 		writeCommandOutput(w, v)
 	}
 	writeAftermath(w, v)
@@ -1145,20 +1190,29 @@ func eachAfterReason(o eachOutcome) string {
 // patches never reached theirs because the build failed. Under --count, the
 // caught patches none of whose lines matched follow the count they are among
 // (#189): a break stopped by something other than what the pattern names.
-func eachVerdict(tried, zeros, timeouts, notBuilt, unmatched int) string {
+// Under --runs, every count is of every run, and the patches some runs
+// passed are their own (#198).
+func eachVerdict(tried, zeros, timeouts, notBuilt, unmatched, partial, runs int) string {
 	without := ""
 	if unmatched > 0 {
 		without = fmt.Sprintf(", %d with no line matched", unmatched)
 	}
-	if zeros == 0 && timeouts == 0 && notBuilt == 0 {
-		return "every command exited nonzero" + without
+	each := ""
+	if runs > 1 {
+		each = fmt.Sprintf(" in each of %d runs", runs)
 	}
-	parts := make([]string, 0, 4)
-	if n := tried - zeros - timeouts - notBuilt; n > 0 {
-		parts = append(parts, fmt.Sprintf("%d exited nonzero%s", n, without))
+	if zeros == 0 && timeouts == 0 && notBuilt == 0 && partial == 0 {
+		return "every command exited nonzero" + each + without
+	}
+	parts := make([]string, 0, 5)
+	if n := tried - zeros - timeouts - notBuilt - partial; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d exited nonzero%s%s", n, each, without))
+	}
+	if partial > 0 {
+		parts = append(parts, fmt.Sprintf("%d exited nonzero in only some runs", partial))
 	}
 	if zeros > 0 {
-		parts = append(parts, fmt.Sprintf("%d exited 0", zeros))
+		parts = append(parts, fmt.Sprintf("%d exited 0%s", zeros, each))
 	}
 	if timeouts > 0 {
 		parts = append(parts, fmt.Sprintf("%d timed out", timeouts))
@@ -1204,6 +1258,9 @@ func eachJSON(cfg eachConfig, patches []*eachPatch, bases eachBaselines, code in
 	if cfg.measure {
 		je.Measure, je.Rounds = true, cfg.rounds
 	}
+	if cfg.runs > 1 {
+		je.Runs = cfg.runs
+	}
 	if cfg.table != nil {
 		je.Table = cfg.table.json()
 	}
@@ -1212,12 +1269,14 @@ func eachJSON(cfg eachConfig, patches []*eachPatch, bases eachBaselines, code in
 	}
 	if bases.command != nil {
 		je.TryBaseline = eachCommandJSON(bases.command)
+		je.TryBaseline.Runs = cfg.runsJSON(bases.commandRuns)
 	}
 	if bases.buildAfter != nil {
 		je.BaselineAfter = eachBuildJSON(bases.buildAfter)
 	}
 	if bases.commandAfter != nil {
 		je.TryBaselineAfter = eachCommandJSON(bases.commandAfter)
+		je.TryBaselineAfter.Runs = cfg.runsJSON(bases.commandAfterRuns)
 	}
 	if stopReason != "" {
 		out.Error = stopReason
@@ -1246,7 +1305,10 @@ func eachJSON(cfg eachConfig, patches []*eachPatch, bases eachBaselines, code in
 			jp.RolledBack, jp.Gone = back.RolledBack, back.Gone
 			jp.Left = jsonLefts(back.Left)
 			jp.NotRestored = jsonRestores(back.NotRestored)
-			if v := ep.v; v != nil {
+			if ep.v != nil {
+				// The run that decides, under --runs the first that passed
+				// (#198), and every run in runs.
+				v := ep.decider()
 				status := v.Status
 				jp.Ran, jp.Status, jp.Seconds = v.Ran, &status, v.Seconds
 				jp.jsonEnded = endedJSON(v)
@@ -1256,6 +1318,7 @@ func eachJSON(cfg eachConfig, patches []*eachPatch, bases eachBaselines, code in
 				if v.Ran {
 					jp.Output, jp.Matched = v.Tail, v.Matched
 				}
+				jp.Runs = cfg.runsJSON(ep.runs)
 			}
 		}
 		je.Patches = append(je.Patches, jp)
@@ -1294,6 +1357,19 @@ func eachBuildJSON(b *Verify) *jsonEachRun {
 		jb.Output = b.Tail
 	}
 	return jb
+}
+
+// runsJSON is every run of a check under --runs (#198), as eachCommandJSON
+// gives one; nil without --runs, where the one run is the check's own fields.
+func (cfg eachConfig) runsJSON(runs []*Verify) []jsonEachRun {
+	if cfg.runs <= 1 {
+		return nil
+	}
+	out := make([]jsonEachRun, 0, len(runs))
+	for _, r := range runs {
+		out = append(out, *eachCommandJSON(r))
+	}
+	return out
 }
 
 // eachCommandJSON is the command's run on the tree as it is for --json: its

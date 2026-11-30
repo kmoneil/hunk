@@ -664,13 +664,18 @@ func TestEachReadCountsAndCuts(t *testing.T) {
 // A run that passed cfg.verifyLines would count the tail alone, and only the
 // tests of that run would notice.
 func TestEachCommandRunsKeepEveryLine(t *testing.T) {
-	src, err := os.ReadFile("each.go")
-	must(t, err)
-	calls := regexp.MustCompile(`(?:runOnTheTree|runTry)\([^\n]*cfg\.command, ([^,]+),`).FindAllStringSubmatch(string(src), -1)
+	var src []byte
+	for _, name := range []string{"each.go", "runs.go"} {
+		b, err := os.ReadFile(name)
+		must(t, err)
+		src = append(src, b...)
+	}
+	calls := regexp.MustCompile(`(?:runOnTheTree|runTry|tryRunning)\([^\n]*cfg\.command, ([^,]+),`).FindAllStringSubmatch(string(src), -1)
 	// Four when this was written: the run before the first patch and the one
-	// after the last, base's under --measure, and each patch's.
-	if len(calls) < 4 {
-		t.Fatalf("found %d runs of the command in each.go; the pattern is out of date", len(calls))
+	// after the last, base's under --measure, and each patch's. Three since
+	// --runs (#198), whose baseRuns is both the first two.
+	if len(calls) < 3 {
+		t.Fatalf("found %d runs of the command in each.go and runs.go; the pattern is out of date", len(calls))
 	}
 	for _, m := range calls {
 		if m[1] != "cfg.commandLines()" {

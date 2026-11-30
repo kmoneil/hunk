@@ -552,11 +552,11 @@ func TestMeasureFlagRefusals(t *testing.T) {
 		},
 		{
 			"--rounds without --measure", func(cmd string) []string { return []string{"--try", cmd, "--rounds", "2", "--each", patches[0]} },
-			"--rounds repeats a --measure run, and does nothing without --measure",
+			"--rounds repeats a --measure run, and does nothing without --measure; --runs N runs each patch's command N times under --try CMD --each",
 		},
 		{
 			"--rounds 1 given without --measure", func(cmd string) []string { return []string{"--try", cmd, "--rounds", "1", "--each", patches[0]} },
-			"--rounds repeats a --measure run, and does nothing without --measure",
+			"--rounds repeats a --measure run, and does nothing without --measure; --runs N runs each patch's command N times under --try CMD --each",
 		},
 		{
 			"--rounds 0", func(cmd string) []string {
