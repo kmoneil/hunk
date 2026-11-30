@@ -60,8 +60,9 @@ func runCLI(t *testing.T, root string, args []string, stdin string) (code int, s
 	var out, errOut bytes.Buffer
 	args = append([]string{"--root", root}, args...)
 	code = cli(args, strings.NewReader(stdin), &out, &errOut)
-	// A kept patch's name is random (#195): checked, then hidden.
-	return code, hideKept(t, stdin, out.String()), hideKept(t, stdin, errOut.String())
+	// A kept patch's name is random (#195), and so is an undo's (#197):
+	// each checked, then hidden.
+	return code, hideUndo(t, root, hideKept(t, stdin, out.String())), hideUndo(t, root, hideKept(t, stdin, errOut.String()))
 }
 
 func cliTree(t *testing.T, files map[string]string) string {

@@ -47,6 +47,15 @@ undone. A file whose directory the verify replaced, with a link or another
 directory, is left and named, and the exit is 4: rollback never follows the
 new name somewhere else.
 
+**A modified file something rewrote** gets one more line in its block: a patch
+`hunk` wrote to the temporary directory, `To take the patch back out of it as
+it is now: hunk -f /tmp/hunk-undo-N.hunk`. It quotes the text `hunk` wrote and
+puts back what was there, so it keeps the other writer's changes elsewhere in
+the file, and is refused at exit 2, nothing written, where they touched that
+text. `--json` has it as `undo` on the file's `not_restored` entry. None is
+written for a file the batch created, deleted or emptied, nor in `--isolated`'s
+copy.
+
 **A signal to `hunk` while the command runs** (SIGINT, SIGTERM, SIGHUP) ends the
 command and everything it started, puts the batch back, and then ends `hunk` by
 the same signal: a shell sees 130, 143 or 129. 4 means a file could not be put

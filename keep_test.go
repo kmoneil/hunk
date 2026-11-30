@@ -298,7 +298,7 @@ func TestAPatchThatCannotBeKept(t *testing.T) {
 			name := filepath.Join(t.TempDir(), "hunk-patch-1.hunk")
 			orig := createKept
 			t.Cleanup(func() { createKept = orig })
-			createKept = func() (keptFile, error) {
+			createKept = func(string) (keptFile, error) {
 				f, err := os.Create(name)
 				return &failingFile{File: f, writeErr: c.writeErr, closeErr: c.closeErr}, err
 			}

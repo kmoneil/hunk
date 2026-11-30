@@ -812,6 +812,7 @@ var reportGoldens = map[string]int{
 	"cli-inverse-to-try":                              1,
 	"cli-inverse-to-mode":                             1,
 	"cli-rollback-incomplete":                         4,
+	"cli-try-undo":                                    4,
 	"cli-rollback-left-a-directory":                   3,
 	"cli-rollback-left-a-directory-json":              3,
 	"cli-rollback-left-a-link":                        4,

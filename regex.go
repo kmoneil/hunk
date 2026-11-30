@@ -338,7 +338,7 @@ func (x *Txn) validateRegex(n int, h Hunk, f *file, diagnosed *int) *Failure {
 	f.added += a
 	f.removed += r
 	x.noteChangeSlips(n, h, f, changes, next)
-	if x.inverseTo != "" {
+	if x.recordEdits() {
 		// Each match is an edit of its own, a literal replacement of one
 		// copy, at its place in the file as the matches before it left it,
 		// which the inverse undoes last first like any other, in one hunk
