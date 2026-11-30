@@ -12,13 +12,13 @@ type keptFile interface {
 	Name() string
 }
 
-// createKept makes the file keepPatch writes: new, under a name no other run
-// has, in the temporary directory, and readable by its owner only, which is
-// os.CreateTemp's 0600. A variable so that a test can hand back a file whose
-// write fails, which a real file in a directory that took the create does not
-// do on demand.
-var createKept = func() (keptFile, error) {
-	f, err := os.CreateTemp("", "hunk-patch-*.hunk")
+// createKept makes the file keepIn writes: new, under a name no other run
+// has, made from pattern as os.CreateTemp makes one, in the temporary
+// directory, and readable by its owner only, which is os.CreateTemp's 0600.
+// A variable so that a test can hand back a file whose write fails, which a
+// real file in a directory that took the create does not do on demand.
+var createKept = func(pattern string) (keptFile, error) {
+	f, err := os.CreateTemp("", pattern)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +36,15 @@ var createKept = func() (keptFile, error) {
 // A file the write failed on is removed, since part of a patch, resent, would
 // apply part of a batch.
 func keepPatch(src []byte) (string, error) {
-	f, err := createKept()
+	return keepIn("hunk-patch-*.hunk", src)
+}
+
+// keepIn writes src to a new file in the temporary directory, named from
+// pattern, and returns the file's name: keepPatch's file, and the patch that
+// takes a batch back out of a file rollback left alone (#197). An error reads
+// on from "could not be kept" or "written": "in DIR: why".
+func keepIn(pattern string, src []byte) (string, error) {
+	f, err := createKept(pattern)
 	if err != nil {
 		return "", fmt.Errorf("in %s: %w", os.TempDir(), cause(err))
 	}

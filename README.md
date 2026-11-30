@@ -694,6 +694,24 @@ another exception: gone is what rolling a create back leaves, so it counts as
 rolled back and the exit stays 3, with one line naming the file as removed by
 something else.
 
+What `hunk` wrote into a file it left alone can still be taken back out. For a
+file the batch modified and something has since rewritten, the report names a
+patch it wrote to the temporary directory, and the command that applies it:
+
+```
+  To take the patch back out of it as it is now: hunk -f /tmp/hunk-undo-N.hunk
+```
+
+Each of its hunks quotes the text `hunk` wrote, so applied, it takes out the
+batch's edits and keeps whatever the other writer did elsewhere in the file;
+where the other writer changed that text, it is refused at exit 2 with nothing
+written, and the report says what is there instead. It carries the batch's
+`--root`, and any `--marker` or `--eol strict` it needs. `--json` gives it on
+the file's entry as `"undo"`: its path, and the arguments to `hunk` that apply
+it. None is written for a file the batch created or deleted, or emptied, since
+undoing those takes a delete or a create, which would take the other writer's
+text with it; nor under `--isolated`, where the tree is never written.
+
 Rollback acts only on what `hunk` left there, and asks without following
 symbolic links. A link standing where `hunk` created, deleted or rewrote a file
 is not `hunk`'s, under either flag: rollback leaves it, names the file, and the

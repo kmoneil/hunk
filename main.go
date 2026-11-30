@@ -140,9 +140,13 @@ FLAGS
                         after hunk wrote it, to anything but its original
                         bytes, is left alone and the exit is 4, because
                         silently reverting another writer's work is the one
-                        behaviour that would make this tool dangerous. With it,
-                        you are asserting nothing else writes the tree during
-                        the verify.
+                        behaviour that would make this tool dangerous. The
+                        report then names a patch in the temporary directory
+                        that takes the batch back out of such a file as it is
+                        now, keeping the other writer's changes, and is
+                        refused, exit 2, where they touched the same text. With
+                        it, you are asserting nothing else writes the tree
+                        during the verify.
   --verify-lines N      Tail of the --verify or --try output to print. (40)
                         Under --each, given, it prints under every patch's
                         line, a caught one's too, to say what caught it; not
@@ -767,7 +771,7 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 			names: fs.Args(), command: *try, build: *build, marker: *marker, opt: opt, allowStrays: *allowStrays,
 			timeout: timeout, verifyLines: *verifyLines, everyTail: linesGiven, verifyFormat: *verifyFormat,
 			dryRun: *dryRun, asJSON: *asJSON, quiet: *quiet, isolated: *isolated, links: beside, letGo: unlock,
-			measure: *measure, rounds: *rounds, count: counter,
+			measure: *measure, rounds: *rounds, count: counter, rootArgs: rootArgs(*root, *allowOutside),
 		}, tree, stdout, stderr, interrupted)
 	}
 
@@ -817,16 +821,12 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 	if sigs != nil {
 		txn.beforeCommit = func() { notifyInterrupts(sigs) }
 	}
-	if *inverseTo != "" {
-		txn.inverseTo, txn.inverseMarker = *inverseTo, *marker
-		// The inverse's paths are the batch's, so it is applied from the same
-		// root, and outside it as the batch was.
-		if *root != "" {
-			txn.inverseArgs = append(txn.inverseArgs, "--root", *root)
-		}
-		if *allowOutside {
-			txn.inverseArgs = append(txn.inverseArgs, "--allow-outside-root")
-		}
+	// --inverse-to's patch, and the one that takes the batch back out of a
+	// file rollback leaves alone (#197), which is only in the tree itself:
+	// a copy is removed, and a dry run rolls nothing back.
+	txn.inverseTo, txn.inverseMarker, txn.inverseArgs = *inverseTo, *marker, rootArgs(*root, *allowOutside)
+	if _, cmd := commandFlag(*verify, *try); cmd != "" && !*dryRun && !*isolated {
+		txn.undoLeftAlone = true
 	}
 	switch {
 	case err != nil:
@@ -916,6 +916,19 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 	}
 	rep.Text(stdout, stderr, *quiet)
 	return rep.Exit
+}
+
+// rootArgs is the --root and --allow-outside-root that a patch of the
+// batch's paths is applied with, so that they lead where the batch's did.
+func rootArgs(root string, allowOutside bool) []string {
+	var args []string
+	if root != "" {
+		args = append(args, "--root", root)
+	}
+	if allowOutside {
+		args = append(args, "--allow-outside-root")
+	}
+	return args
 }
 
 // runVerify is phases 6 and 7: run the command, and put the tree back if it

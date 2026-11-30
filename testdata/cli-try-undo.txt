@@ -1,0 +1,10 @@
+tried 1 hunk and put back 0 files, 1 file left alone; the command exited 0 (0.0s)
+
+$ printf 'four\n' >> f.txt
+
+f.txt was not restored.
+  Something rewrote it after hunk did, and restoring could
+  discard that work. hunk wrote 398b2a96516c; the file is now 5cdcdd67d676.
+  --verify-may-format says the verify command is expected to rewrite files.
+  hunk did not write its original bytes back, and keeps no copy of them.
+  To take the patch back out of it as it is now: hunk --root $ROOT -f $TMPDIR/hunk-undo-N.hunk

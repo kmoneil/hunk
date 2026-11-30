@@ -96,6 +96,11 @@ type NotRestored struct {
 	Path     string
 	Resolved string // where Path led, when that is another name (§6.5)
 	Reason   string
+	// Undo is the patch that takes the batch's edits back out of the file as
+	// it is now (#197), for a modified file something rewrote, and UndoErr
+	// why it could not be written. Both are nil for any other file.
+	Undo    *Inverse
+	UndoErr error
 }
 
 // withResolved is a path as the patch wrote it, followed by where it led when
@@ -813,8 +818,16 @@ func writeNotRestoredIn(w io.Writer, notRestored []NotRestored, inCopy bool) {
 		// run checks and which is false outside a repository (#106).
 		if inCopy {
 			fmt.Fprintln(w, "  The copy is removed at the end, and the tree's own file was never written.")
-		} else {
-			fmt.Fprintln(w, "  hunk did not write its original bytes back, and keeps no copy of them.")
+			continue
+		}
+		fmt.Fprintln(w, "  hunk did not write its original bytes back, and keeps no copy of them.")
+		// What it wrote can still be taken back out, where the other writer
+		// left it be (#197): the command, or why there is none.
+		switch {
+		case n.Undo != nil:
+			fmt.Fprintf(w, "  To take the patch back out of it as it is now: %s\n", n.Undo.Command())
+		case n.UndoErr != nil:
+			fmt.Fprintf(w, "  The patch to take it back out could not be written %v.\n", n.UndoErr)
 		}
 	}
 }
@@ -1105,6 +1118,27 @@ type jsonRestore struct {
 	Path     string `json:"path"`
 	Resolved string `json:"resolved,omitempty"`
 	Reason   string `json:"reason"`
+	// Undo is the patch that takes the batch back out of the file as it is
+	// now (#197), as --inverse-to's is given, and UndoError why it could not
+	// be written.
+	Undo      *jsonInverse `json:"undo,omitempty"`
+	UndoError string       `json:"undo_error,omitempty"`
+}
+
+// jsonRestores is each file rollback left alone, for --json.
+func jsonRestores(notRestored []NotRestored) []jsonRestore {
+	var out []jsonRestore
+	for _, n := range notRestored {
+		j := jsonRestore{Path: n.Path, Resolved: n.Resolved, Reason: n.Reason}
+		if n.Undo != nil {
+			j.Undo = &jsonInverse{Path: n.Undo.Path, Args: n.Undo.Args}
+		}
+		if n.UndoErr != nil {
+			j.UndoError = "the patch to take it back out could not be written " + n.UndoErr.Error()
+		}
+		out = append(out, j)
+	}
+	return out
 }
 
 type jsonFailure struct {
@@ -1175,9 +1209,7 @@ func (r *Report) JSON(w io.Writer) error {
 			Ran: v.Ran, Status: v.Status, Seconds: v.Seconds, Command: v.Command,
 			Output: v.Tail, RolledBack: v.RolledBack, Gone: v.Gone, jsonEnded: endedJSON(v),
 		}
-		for _, n := range v.NotRestored {
-			jt.NotRestored = append(jt.NotRestored, jsonRestore{n.Path, n.Resolved, n.Reason})
-		}
+		jt.NotRestored = jsonRestores(v.NotRestored)
 		jt.Left = jsonLefts(v.Left)
 		out.Try = jt
 	} else if v != nil {
@@ -1186,9 +1218,7 @@ func (r *Report) JSON(w io.Writer) error {
 			Output: v.Tail, RolledBack: v.RolledBack, Kept: v.Kept, Gone: v.Gone,
 			jsonEnded: endedJSON(v),
 		}
-		for _, n := range v.NotRestored {
-			jv.NotRestored = append(jv.NotRestored, jsonRestore{n.Path, n.Resolved, n.Reason})
-		}
+		jv.NotRestored = jsonRestores(v.NotRestored)
 		jv.Left = jsonLefts(v.Left)
 		out.Verify = jv
 	}
@@ -1199,9 +1229,7 @@ func (r *Report) JSON(w io.Writer) error {
 		out.Error = r.Err.Error()
 		var ce *CommitError
 		if errors.As(r.Err, &ce) {
-			for _, n := range ce.NotRestored {
-				out.NotRestored = append(out.NotRestored, jsonRestore{n.Path, n.Resolved, n.Reason})
-			}
+			out.NotRestored = jsonRestores(ce.NotRestored)
 		}
 	}
 	if r.Result != nil {

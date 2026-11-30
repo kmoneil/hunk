@@ -300,6 +300,19 @@ type Txn struct {
 	// --allow-outside-root, so that its paths lead where the batch's did.
 	inverseMarker string
 	inverseArgs   []string
+	// undoLeftAlone is set where a rollback leaves a file alone in the tree
+	// itself (#197): under --verify, --try and --each, outside a copy.
+	// Validate records every edit then too, and Rollback writes, for a
+	// modified file it leaves alone, the patch that takes the batch's edits
+	// back out of it (undo.go).
+	undoLeftAlone bool
+}
+
+// recordEdits reports whether Validate keeps every edit it applies: for
+// --inverse-to's patch, or for the one that takes a batch back out of a file
+// rollback leaves alone.
+func (x *Txn) recordEdits() bool {
+	return x.inverseTo != "" || x.undoLeftAlone
 }
 
 func NewTxn(tree *Tree, opt Options) *Txn {
@@ -584,7 +597,7 @@ func (x *Txn) Validate(p *Patch) []Failure {
 			if h.Op == OpCreate {
 				f.createdBy = n
 			}
-			if x.inverseTo != "" && f.applied > applied {
+			if x.recordEdits() && f.applied > applied {
 				x.edits = append(x.edits, edit{n: n, h: h, f: f, before: before})
 			}
 			continue
@@ -676,7 +689,7 @@ func (x *Txn) Validate(p *Patch) []Failure {
 			f.added += a
 			f.removed += r
 			x.noteSlips(n, h, f, old, repl, next)
-			if x.inverseTo != "" {
+			if x.recordEdits() {
 				x.edits = append(x.edits, edit{n: n, h: h, f: f, old: old, repl: repl, at: copiesAt(f.cur, old, h.Count)})
 			}
 		}
@@ -1363,13 +1376,17 @@ func (x *Txn) Rollback(mayFormat bool) (restored int, notRestored []NotRestored,
 				continue
 			}
 			if sum := sha256.Sum256(now); sum != f.wrote && sum != f.sum {
-				notRestored = append(notRestored, NotRestored{
+				n := NotRestored{
 					Path: f.target.Orig(), Resolved: f.resolved,
 					Reason: fmt.Sprintf("Something rewrote it after hunk did, and restoring could\n"+
 						"discard that work. hunk wrote %s; the file is now %s.\n"+
 						"--verify-may-format says the verify command is expected to rewrite files.",
 						shortHash(f.wrote), shortHash(sum)),
-				})
+				}
+				// What hunk wrote can still be taken back out of what is
+				// there now, wherever the other writer left it be (#197).
+				n.Undo, n.UndoErr = x.writeUndo(f)
+				notRestored = append(notRestored, n)
 				continue
 			}
 		}

@@ -241,18 +241,11 @@ func (x *Txn) dropInverse() error {
 func (x *Txn) inverseHunks() ([]Hunk, error) {
 	var out []Hunk
 	for _, f := range x.files {
-		if f.finalOp() == "" || (f.finalOp() == "modify" && bytes.Equal(f.cur, f.orig)) {
-			// Nothing to undo: untouched, made and removed again, or every
-			// change taken back by a later hunk.
+		if !changedByBatch(f) {
 			continue
 		}
-		var mine []edit
-		for _, e := range x.edits {
-			if e.f == f {
-				mine = append(mine, e)
-			}
-		}
 		if f.finalOp() == "delete" && f.mode != recreatedMode {
+			mine := x.editsOf(f)
 			last := mine[len(mine)-1]
 			return nil, &InverseError{
 				Hunk: last.n, Line: last.h.Line,
@@ -260,23 +253,48 @@ func (x *Txn) inverseHunks() ([]Hunk, error) {
 					showControls(f.target.Orig()), f.mode&fs.ModePerm, recreatedMode),
 			}
 		}
-		state := f.cur
-		path := f.target.Orig()
-		var u undoing
-		for i := len(mine) - 1; i >= 0; i-- {
-			hs, at, prev := undo(mine[i], path, state)
-			for k, h := range hs {
-				a := -1
-				if at != nil {
-					a = at[k]
-				}
-				u.push(h, a)
-			}
-			state = prev
-		}
-		out = append(out, u.hs...)
+		out = append(out, x.fileUndo(f)...)
 	}
 	return out, nil
+}
+
+// changedByBatch reports whether the batch left f with anything to undo:
+// not untouched, made and removed again, or every change taken back by a
+// later hunk.
+func changedByBatch(f *file) bool {
+	return f.finalOp() != "" && (f.finalOp() != "modify" || !bytes.Equal(f.cur, f.orig))
+}
+
+// editsOf is f's edits, in the order Validate applied them.
+func (x *Txn) editsOf(f *file) []edit {
+	var mine []edit
+	for _, e := range x.edits {
+		if e.f == f {
+			mine = append(mine, e)
+		}
+	}
+	return mine
+}
+
+// fileUndo is f's edits undone, last first, from the bytes the batch leaves
+// it.
+func (x *Txn) fileUndo(f *file) []Hunk {
+	mine := x.editsOf(f)
+	state := f.cur
+	path := f.target.Orig()
+	var u undoing
+	for i := len(mine) - 1; i >= 0; i-- {
+		hs, at, prev := undo(mine[i], path, state)
+		for k, h := range hs {
+			a := -1
+			if at != nil {
+				a = at[k]
+			}
+			u.push(h, a)
+		}
+		state = prev
+	}
+	return u.hs
 }
 
 // undoing is one file's undo as it is written, last edit first: its hunks,
@@ -519,12 +537,32 @@ func lineEnd(s []byte, i int) int {
 	return len(s)
 }
 
-// inversePatch prints hunks as a patch and finds the flags it applies with:
-// the batch's marker, or the first after it under which every payload reads
-// back as itself; --allow-mistyped-delimiter where a payload holds a line
-// the parser takes for a mistyped delimiter; and --eol strict where --eol
-// auto does not put every file back as it was.
+// inversePatch prints hunks as a patch and finds the flags it applies with,
+// as patchOf does, every file of the batch put back.
 func (x *Txn) inversePatch(hunks []Hunk) ([]byte, []string, error) {
+	src, args, err := x.patchOf(hunks, nil)
+	switch {
+	case errors.Is(err, errNoReplay):
+		return nil, nil, &InverseError{Why: "the patch it wrote does not put every file back as it was, which is a bug in hunk; apply the batch without --inverse-to, and keep a copy"}
+	case err != nil:
+		return nil, nil, &InverseError{Why: err.Error()}
+	}
+	return src, args, nil
+}
+
+// errNoReplay is an inverse that, replayed in memory, did not put back the
+// files it was written for: a bug in hunk, since the inverse is built to.
+var errNoReplay = errors.New("the inverse does not replay")
+
+// patchOf prints hunks as a patch and finds the flags it applies with: the
+// batch's marker, or the first after it under which every payload reads back
+// as itself; --allow-mistyped-delimiter where a payload holds a line the
+// parser takes for a mistyped delimiter; and --eol strict where --eol auto
+// does not put every file back as it was. only is the one file the hunks put
+// back, under #197's undo of a file rollback left alone, and nil for every
+// file of the batch. A patch that does not put them back is errNoReplay; the
+// other error is that no marker would do.
+func (x *Txn) patchOf(hunks []Hunk, only *file) ([]byte, []string, error) {
 	marker := x.inverseMarker
 	for range markerTries {
 		src := printPatch(hunks, false, marker)
@@ -538,17 +576,17 @@ func (x *Txn) inversePatch(hunks []Hunk) ([]byte, []string, error) {
 				args = append(args, "--allow-mistyped-delimiter")
 			}
 			switch {
-			case x.replays(p, EOLAuto):
-			case x.replays(p, EOLStrict):
+			case x.replays(p, EOLAuto, only):
+			case x.replays(p, EOLStrict, only):
 				args = append(args, "--eol", "strict")
 			default:
-				return nil, nil, &InverseError{Why: "the patch it wrote does not put every file back as it was, which is a bug in hunk; apply the batch without --inverse-to, and keep a copy"}
+				return nil, nil, errNoReplay
 			}
 			return src, args, nil
 		}
 		marker += "@"
 	}
-	return nil, nil, &InverseError{Why: fmt.Sprintf("the files hold lines that read as directives under every marker from %s to %s", x.inverseMarker, marker[:len(marker)-1])}
+	return nil, nil, fmt.Errorf("the files hold lines that read as directives under every marker from %s to %s", x.inverseMarker, marker[:len(marker)-1])
 }
 
 // readsBackAs reports whether the inverse read back is the inverse written.
@@ -560,13 +598,14 @@ func readsBackAs(got, want []Hunk) bool {
 }
 
 // replays reports whether p, applied under eol to the files as the batch
-// leaves them, puts every one back as it was before the batch: its bytes,
-// and whether it is there. It reads nothing from disk. The second
+// leaves them, puts every one back as it was before the batch, or only the
+// one file only where that is not nil: its bytes, and whether it is there.
+// It reads nothing from disk. The second
 // transaction's files are the batch's final bytes, put in its index before
 // it loads, so load finds each there by the name it resolves to; a path that
 // resolved to any other file would have loaded from disk, and fails the
 // replay.
-func (x *Txn) replays(p *Patch, eol EOL) bool {
+func (x *Txn) replays(p *Patch, eol EOL, only *file) bool {
 	r := NewTxn(x.tree, Options{Context: x.opt.Context, EOL: eol})
 	for _, f := range x.files {
 		g := &file{
@@ -589,6 +628,9 @@ func (x *Txn) replays(p *Patch, eol EOL) bool {
 	}
 	for i, f := range x.files {
 		g := r.files[i]
+		if only != nil && f != only {
+			continue
+		}
 		if g.present() != f.existed || (f.existed && !bytes.Equal(g.cur, f.orig)) {
 			return false
 		}

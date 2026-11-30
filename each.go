@@ -123,6 +123,9 @@ type eachConfig struct {
 	// count is --count (#189), nil without it: every run of the command has
 	// the lines of its whole output that match it counted.
 	count *regexp.Regexp
+	// rootArgs is the --root and --allow-outside-root the patch that takes a
+	// patch back out of a file left alone is applied with (#197).
+	rootArgs []string
 }
 
 // eachBase is the name of a run with no patch applied: in HUNK_PATCH under
@@ -506,6 +509,9 @@ func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io
 		} else {
 			txn := NewTxn(tree, cfg.opt)
 			txn.beforeCommit = func() { notifyInterrupts(sigs) }
+			// A file left alone gets the patch that takes this one back out
+			// of it (#197), unless it is in the copy, which is removed.
+			txn.inverseMarker, txn.inverseArgs, txn.undoLeftAlone = cfg.marker, cfg.rootArgs, !cfg.inCopy
 			if _, err := txn.Run(ep.p); err != nil {
 				// The preflight matched every patch, so a refusal here means
 				// the tree changed under the run: by the command, or by
@@ -1239,9 +1245,7 @@ func eachJSON(cfg eachConfig, patches []*eachPatch, bases eachBaselines, code in
 			back := ep.outcome()
 			jp.RolledBack, jp.Gone = back.RolledBack, back.Gone
 			jp.Left = jsonLefts(back.Left)
-			for _, n := range back.NotRestored {
-				jp.NotRestored = append(jp.NotRestored, jsonRestore{n.Path, n.Resolved, n.Reason})
-			}
+			jp.NotRestored = jsonRestores(back.NotRestored)
 			if v := ep.v; v != nil {
 				status := v.Status
 				jp.Ran, jp.Status, jp.Seconds = v.Ran, &status, v.Seconds
