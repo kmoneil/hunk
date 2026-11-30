@@ -44,12 +44,12 @@ func TestEachVerifyLinesGivenPrintsEveryTail(t *testing.T) {
 			if diff := snapshotDiff(before, snapshot(t, root)); len(diff) > 0 {
 				t.Errorf("tree changed: %v", diff)
 			}
-			caught := "tried " + patches[0] + "  the command exited 1 ("
+			caught := "tried " + short(patches[0]) + "  the command exited 1 ("
 			if got := strings.Contains(errOut, caught); got != c.caughtLine {
 				t.Errorf("the caught line printed: %v, want %v: %q", got, c.caughtLine, errOut)
 			}
 			// The caught tail, where it prints, is directly under its line.
-			under := "\n\n$ " + sayingSuite + "\nFAIL: alpha\n(last 1 of 1 lines)\ntried " + patches[1]
+			under := "\n\n$ " + sayingSuite + "\nFAIL: alpha\n(last 1 of 1 lines)\ntried " + short(patches[1])
 			if got := strings.Contains(errOut, under); got != c.caughtTail {
 				t.Errorf("the caught tail under its line: %v, want %v: %q", got, c.caughtTail, errOut)
 			}

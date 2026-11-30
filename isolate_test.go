@@ -192,9 +192,10 @@ func TestAnIsolatedEachRunsInACopy(t *testing.T) {
 	if !strings.HasPrefix(out, "tried 3 patches in a copy of the tree; every command exited nonzero (") {
 		t.Errorf("stdout %q", out)
 	}
-	// The copy line before every patch's.
+	// The copy line before every patch's, and the patches' directory (#200)
+	// between them.
 	path, rest := afterCopied(t, tmp, errOut)
-	if !strings.HasPrefix(rest, "tried ") || strings.Contains(rest, "copied the tree") {
+	if !strings.HasPrefix(rest, headingLine(patches[0])+"tried ") || strings.Contains(rest, "copied the tree") {
 		t.Errorf("stderr after the copy line: %q", rest)
 	}
 	// The command on the tree as it is, once per patch, and once after.
@@ -490,7 +491,7 @@ func TestACopyNotPutBackStopsTheRunAtFive(t *testing.T) {
 				// The patch's line and its block say where the file is, as
 				// the summary does: in the copy, not the tree.
 				for _, want := range []string{
-					"tried " + patches[0] + "  the command exited ",
+					"tried " + short(patches[0]) + "  the command exited ",
 					"; 1 file left alone in the copy\n",
 					"\na.txt was not restored in the copy.\n",
 					"  The copy is removed at the end, and the tree's own file was never written.\n",
@@ -499,7 +500,7 @@ func TestACopyNotPutBackStopsTheRunAtFive(t *testing.T) {
 						t.Errorf("stderr %q\nwant it to hold %q", errOut, want)
 					}
 				}
-				if want := fmt.Sprintf("tried 0 of 3 patches; stopped at %s: 1 file was not restored in the copy; 2 patches not tried\n", patches[0]); !strings.HasSuffix(errOut, want) {
+				if want := fmt.Sprintf("tried 0 of 3 patches; stopped at %s: 1 file was not restored in the copy; 2 patches not tried\n", short(patches[0])); !strings.HasSuffix(errOut, want) {
 					t.Errorf("stderr %q\nwant it to end %q", errOut, want)
 				}
 			}

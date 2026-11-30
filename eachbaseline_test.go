@@ -223,14 +223,14 @@ func TestEachInterruptedDuringTheCommandBaseline(t *testing.T) {
 		t.Errorf("tree changed: %v", diff)
 	}
 	for _, want := range []string{
-		"not tried: " + patches[0] + ", " + patches[1],
+		"not tried: " + short(patches[0]) + ", " + short(patches[1]),
 		"tried 0 of 2 patches; interrupted by SIGTERM; 2 patches not tried",
 	} {
 		if !strings.Contains(errOut.String(), want) {
 			t.Errorf("stderr lacks %q: %q", want, errOut.String())
 		}
 	}
-	if strings.Contains(errOut.String(), "tried "+patches[0]) {
+	if strings.Contains(errOut.String(), "tried "+short(patches[0])) {
 		t.Errorf("a patch was tried after the signal: %q", errOut.String())
 	}
 }

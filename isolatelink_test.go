@@ -160,7 +160,7 @@ func TestAnIsolatedEachReadsALinkedSibling(t *testing.T) {
 	if code != exitOK || !strings.HasPrefix(out, "tried 1 patch in a copy of the tree; every command exited nonzero (") {
 		t.Errorf("exit %d\n%s%s", code, out, errOut)
 	}
-	if _, rest := afterCopied(t, tmp, errOut); !strings.HasPrefix(rest, "tried "+patch+"  the command exited 1 (") {
+	if _, rest := afterCopied(t, tmp, errOut); !strings.HasPrefix(rest, headingLine(patch)+"tried "+short(patch)+"  the command exited 1 (") {
 		t.Errorf("stderr after the copy line %q", rest)
 	}
 	if got := logLines(t, log); !slices.Equal(got, []string{"from lib", "from lib", "from lib"}) {

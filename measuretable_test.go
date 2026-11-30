@@ -445,9 +445,9 @@ func TestMeasureEndsWithTheTable(t *testing.T) {
 		}
 		table, summary, _ := strings.Cut(out, "tried ")
 		want := "" +
-			"                  base  " + a + "\n" +
-			"BenchShort ns/op  100   200" + strings.Repeat(" ", len(a)-1) + "2.00x\n" +
-			"BenchLong ns/op   150   250" + strings.Repeat(" ", len(a)-1) + "1.67x\n"
+			"                  base  " + short(a) + "\n" +
+			"BenchShort ns/op  100   200" + strings.Repeat(" ", len(short(a))-1) + "2.00x\n" +
+			"BenchLong ns/op   150   250" + strings.Repeat(" ", len(short(a))-1) + "1.67x\n"
 		if table != want {
 			t.Errorf("table:\n%s\nwant:\n%s", table, want)
 		}
@@ -521,8 +521,8 @@ func TestMeasureEndsWithTheTable(t *testing.T) {
 		}
 		table, summary, _ := strings.Cut(out, "tried ")
 		want := "" +
-			"         base  " + a + "\n" +
-			"row (3)  17    27" + strings.Repeat(" ", len(a)) + "1.59x\n" +
+			"         base  " + short(a) + "\n" +
+			"row (3)  17    27" + strings.Repeat(" ", len(short(a))) + "1.59x\n" +
 			"3 numbers were the same in every run and are left out\n"
 		if table != want {
 			t.Errorf("table:\n%s\nwant:\n%s", table, want)

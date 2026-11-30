@@ -664,7 +664,7 @@ func TestEachWarnsOfAMistypedDelimiter(t *testing.T) {
 		if d := snapshotDiff(before, snapshot(t, root)); len(d) > 0 {
 			t.Errorf("the tree changed: %v", d)
 		}
-		golden(t, "cli-each-mistyped-delimiter", reTenths.ReplaceAllString(strings.ReplaceAll(errOut+out, filepath.Dir(p1)+string(filepath.Separator), ""), "(0.0s)"))
+		golden(t, "cli-each-mistyped-delimiter", reTenths.ReplaceAllString(strings.ReplaceAll(errOut+out, filepath.Dir(p1)+string(filepath.Separator), "$DIR/"), "(0.0s)"))
 	})
 
 	t.Run("a clean run under --quiet prints the warning alone", func(t *testing.T) {
@@ -678,7 +678,7 @@ func TestEachWarnsOfAMistypedDelimiter(t *testing.T) {
 	t.Run("a dry run", func(t *testing.T) {
 		root, p1, p2 := setup(t)
 		code, out, errOut := warnCLI(t, root, []string{"--dry-run", "--try", try, "--each", p1, p2}, "")
-		if code != exitOK || !strings.HasPrefix(out, p1) || errOut != "\n"+warnFor(p1) {
+		if code != exitOK || !strings.HasPrefix(out, headingLine(p1)+short(p1)) || errOut != "\n"+warnFor(p1) {
 			t.Errorf("exit %d\nstdout %q\nstderr %q", code, out, errOut)
 		}
 	})

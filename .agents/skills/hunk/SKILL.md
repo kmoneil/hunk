@@ -542,7 +542,9 @@ or timed out, or the tree failed after the last patch (read the lines), 4
 means it stopped with a file not restored.
 `--timeout` applies to each command separately. A script should read `--json`'s
 `each.patches`. The set can be one file, an `@@ patch NAME` heading per break:
-each is tried alone and reported as `FILE:NAME`, and a heading fault (no name,
+each is tried alone and reported as `FILE:NAME` (a set given by an absolute
+path is named without its directory, which the run says once first, `patches
+in DIR/`, so there is no need to filter the lines), and a heading fault (no name,
 two breaks with one name, content above the first heading, a heading with
 nothing under it) refuses the lot before the first try. Only `--each` reads
 the heading; a plain apply of a file holding one is refused, so a break set is

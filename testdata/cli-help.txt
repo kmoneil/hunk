@@ -84,6 +84,10 @@ FLAGS
                         heading each; every patch is tried alone, its line
                         named FILE:NAME. Only --each reads the heading: a
                         single run given one is refused, exit 1.
+                        Patches given by absolute paths in one directory are
+                        named without it in the lines, which say it once
+                        first: "patches in DIR/". --json and HUNK_PATCH keep
+                        each name whole.
                         A line per patch goes to stderr as it finishes; the
                         run stops at once if a file is not put back. The exit
                         is the run's, never a command's: 0 when every command

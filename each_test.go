@@ -94,7 +94,7 @@ func TestEachTriesEachPatchAlone(t *testing.T) {
 			t.Errorf("stdout = %q", out)
 		}
 		for _, p := range patches {
-			if !strings.Contains(errOut, "tried "+p) {
+			if !strings.Contains(errOut, "tried "+short(p)) {
 				t.Errorf("stderr has no line for %s: %q", p, errOut)
 			}
 		}
@@ -153,7 +153,7 @@ func TestEachTriesEachPatchAlone(t *testing.T) {
 		root, patches := eachFixture(t)
 		_, _, errOut := runCLI(t, root,
 			[]string{"--try", catchesAll, "--each", patches[2], patches[0]}, "")
-		if i, j := strings.Index(errOut, patches[2]), strings.Index(errOut, patches[0]); i < 0 || j < 0 || i > j {
+		if i, j := strings.Index(errOut, "tried "+short(patches[2])), strings.Index(errOut, "tried "+short(patches[0])); i < 0 || j < 0 || i > j {
 			t.Errorf("lines out of order: %q", errOut)
 		}
 	})
@@ -170,11 +170,15 @@ func TestEachTriesEachPatchAlone(t *testing.T) {
 		}
 	})
 
-	t.Run("every report line starts tried, §4.1's word", func(t *testing.T) {
+	t.Run("every report line starts tried, §4.1's word, after the patches' directory", func(t *testing.T) {
 		root, patches := eachFixture(t)
 		_, out, errOut := runCLI(t, root,
 			[]string{"--try", catchesAll, "--each", patches[0], patches[1]}, "")
-		for _, l := range strings.Split(strings.TrimRight(errOut+out, "\n"), "\n") {
+		rest, ok := strings.CutPrefix(errOut, headingLine(patches[0]))
+		if !ok {
+			t.Errorf("stderr does not open with the directory the names leave out (#200): %q", errOut)
+		}
+		for _, l := range strings.Split(strings.TrimRight(rest+out, "\n"), "\n") {
 			if !strings.HasPrefix(l, "tried ") {
 				t.Errorf("a report line does not start tried: %q", l)
 			}
@@ -460,8 +464,8 @@ func TestEachStopsWhenAFileIsNotRestored(t *testing.T) {
 	for _, want := range []string{
 		"1 file left alone",
 		"a.txt was not restored.",
-		"not tried: " + patches[1] + ", " + patches[2],
-		"tried 0 of 3 patches; stopped at " + patches[0] + ": 1 file was not restored; 2 patches not tried",
+		"not tried: " + short(patches[1]) + ", " + short(patches[2]),
+		"tried 0 of 3 patches; stopped at " + short(patches[0]) + ": 1 file was not restored; 2 patches not tried",
 	} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr lacks %q: %q", want, errOut)
@@ -481,10 +485,10 @@ func TestEachStopsWhenTheTreeChangesUnderTheRun(t *testing.T) {
 		t.Fatalf("exit %d, want 2: %s%s", code, out, errOut)
 	}
 	for _, want := range []string{
-		patches[1] + " no longer applies; the preflight matched every patch, so the tree has changed since the run began: by the command, or by another writer",
+		short(patches[1]) + " no longer applies; the preflight matched every patch, so the tree has changed since the run began: by the command, or by another writer",
 		"expected 1 occurrence, found 0",
-		"not tried: " + patches[2],
-		"tried 1 of 3 patches; stopped at " + patches[1] + "; 1 patch not tried",
+		"not tried: " + short(patches[2]),
+		"tried 1 of 3 patches; stopped at " + short(patches[1]) + "; 1 patch not tried",
 	} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("stderr lacks %q: %q", want, errOut)
@@ -521,10 +525,10 @@ func TestEachQuiet(t *testing.T) {
 		if code != exitVerifyFailed {
 			t.Fatalf("exit %d: %s%s", code, out, errOut)
 		}
-		if strings.Contains(errOut, "tried "+patches[0]) {
+		if strings.Contains(errOut, "tried "+short(patches[0])) {
 			t.Errorf("quiet printed the caught patch's line: %q", errOut)
 		}
-		if !strings.Contains(errOut, "tried "+patches[1]) || !strings.Contains(errOut, "1 exited 0") {
+		if !strings.Contains(errOut, "tried "+short(patches[1])) || !strings.Contains(errOut, "1 exited 0") {
 			t.Errorf("quiet dropped the actionable lines: %q", errOut)
 		}
 	})
@@ -547,7 +551,7 @@ func TestEachDryRunIsThePreflightAlone(t *testing.T) {
 		t.Errorf("tree changed: %v", diff)
 	}
 	for _, want := range []string{
-		patches[0] + "  1 hunk, +1 -1",
+		short(patches[0]) + "  1 hunk, +1 -1",
 		"2 patches would apply, 2 hunks, +2 -2 (dry run: nothing written, command not run)",
 	} {
 		if !strings.Contains(out, want) {
@@ -640,7 +644,7 @@ func TestEachJSON(t *testing.T) {
 		if b := r.Each.TryBaseline; b == nil || !b.Ran || !b.OK || b.Status != 0 || len(b.Output) != 1 || b.Output[0] != "ok: alpha" {
 			t.Errorf("try_baseline = %+v", b)
 		}
-		if !strings.Contains(errOut, "tried "+patches[0]) {
+		if !strings.Contains(errOut, "tried "+short(patches[0])) {
 			t.Errorf("the lines did not stream under --json: %q", errOut)
 		}
 	})
@@ -762,8 +766,8 @@ func TestEachInterrupted(t *testing.T) {
 		}
 		for _, want := range []string{
 			"interrupted by SIGTERM, the command was ended",
-			"not tried: " + patches[1],
-			"tried 0 of 2 patches; interrupted by SIGTERM during " + patches[0] + "; 1 patch not tried",
+			"not tried: " + short(patches[1]),
+			"tried 0 of 2 patches; interrupted by SIGTERM during " + short(patches[0]) + "; 1 patch not tried",
 		} {
 			if !strings.Contains(errOut.String(), want) {
 				t.Errorf("stderr lacks %q: %q", want, errOut.String())
@@ -1109,11 +1113,11 @@ func TestEachStopsWhenTheCommandCannotStart(t *testing.T) {
 			t.Errorf("tree changed: %v", diff)
 		}
 		for _, want := range []string{
-			"tried " + patches[0] + "  the command could not start",
-			"hunk: at " + patches[0] + ": could not run the --try command",
+			"tried " + short(patches[0]) + "  the command could not start",
+			"hunk: at " + short(patches[0]) + ": could not run the --try command",
 			"; the batch was put back",
-			"not tried: " + patches[1],
-			"tried 0 of 2 patches; stopped at " + patches[0] + "; 1 patch not tried",
+			"not tried: " + short(patches[1]),
+			"tried 0 of 2 patches; stopped at " + short(patches[0]) + "; 1 patch not tried",
 		} {
 			if !strings.Contains(errOut, want) {
 				t.Errorf("stderr lacks %q: %q", want, errOut)
@@ -1187,9 +1191,9 @@ func TestEachInterruptedBetweenPatches(t *testing.T) {
 		t.Errorf("main would not re-raise SIGTERM: %v", sig)
 	}
 	for _, want := range []string{
-		"tried " + patches[0],
+		"tried " + short(patches[0]),
 		"the command exited 1",
-		"not tried: " + patches[1],
+		"not tried: " + short(patches[1]),
 		"tried 1 of 2 patches; interrupted by SIGTERM; 1 patch not tried",
 	} {
 		if !strings.Contains(errOut.String(), want) {

@@ -28,10 +28,10 @@ func failsOn(mark, file, word string) string {
 
 // eachLine is what a patch's line says after its padded name, or "" when no
 // line names it: the padding is the longest name's, which is not the test's
-// business.
+// business. name is the patch as given, which the line names by short (#200).
 func eachLine(errOut, name string) string {
 	for _, l := range strings.Split(errOut, "\n") {
-		if rest, ok := strings.CutPrefix(l, "tried "+name+" "); ok {
+		if rest, ok := strings.CutPrefix(l, "tried "+short(name)+" "); ok {
 			return strings.TrimLeft(rest, " ")
 		}
 	}
@@ -109,7 +109,7 @@ func TestEachBuild(t *testing.T) {
 		if n := strings.Count(errOut, "$ "); n != 1 {
 			t.Errorf("%d transcripts, want 1, the failed build's alone", n)
 		}
-		if !strings.Contains(errOut, "tried "+patches[0]+"  the command exited 1") {
+		if !strings.Contains(errOut, "tried "+short(patches[0])+"  the command exited 1") {
 			t.Errorf("a patch that built lost its command's line: %q", errOut)
 		}
 	})
@@ -179,8 +179,9 @@ func TestEachBuild(t *testing.T) {
 			"--each", patches[0], patches[1],
 		}, "")
 		// The build printed nothing, so the transcript is the command and
-		// the line count; every other line is the report's.
-		for _, l := range strings.Split(strings.TrimRight(errOut, "\n"), "\n") {
+		// the line count; every other line is the report's, after the line
+		// that says the patches' directory (#200).
+		for _, l := range strings.Split(strings.TrimRight(withoutHeading(errOut), "\n"), "\n") {
 			if l == "" || strings.HasPrefix(l, "$ ") || strings.HasPrefix(l, "(last ") {
 				continue
 			}
@@ -365,11 +366,11 @@ func TestEachBuildStops(t *testing.T) {
 			t.Errorf("the command ran %d times, want 1: on the tree as it is alone", n)
 		}
 		for _, want := range []string{
-			"tried " + patches[0] + "  did not build: the build exited 1 (",
+			"tried " + short(patches[0]) + "  did not build: the build exited 1 (",
 			"; 1 file left alone",
 			"a.txt was not restored.",
-			"not tried: " + patches[1] + ", " + patches[2],
-			"tried 0 of 3 patches; stopped at " + patches[0] + ": 1 file was not restored; 2 patches not tried",
+			"not tried: " + short(patches[1]) + ", " + short(patches[2]),
+			"tried 0 of 3 patches; stopped at " + short(patches[0]) + ": 1 file was not restored; 2 patches not tried",
 		} {
 			if !strings.Contains(errOut, want) {
 				t.Errorf("stderr lacks %q: %q", want, errOut)
@@ -407,11 +408,11 @@ func TestEachBuildStops(t *testing.T) {
 			t.Errorf("tree changed: %v", diff)
 		}
 		for _, want := range []string{
-			"tried " + patches[0] + "  the build could not start",
-			"hunk: at " + patches[0] + ": could not run the --build command",
+			"tried " + short(patches[0]) + "  the build could not start",
+			"hunk: at " + short(patches[0]) + ": could not run the --build command",
 			"; the batch was put back",
-			"not tried: " + patches[1],
-			"tried 0 of 2 patches; stopped at " + patches[0] + "; 1 patch not tried",
+			"not tried: " + short(patches[1]),
+			"tried 0 of 2 patches; stopped at " + short(patches[0]) + "; 1 patch not tried",
 		} {
 			if !strings.Contains(errOut, want) {
 				t.Errorf("stderr lacks %q: %q", want, errOut)
@@ -470,9 +471,9 @@ func TestEachBuildInterrupted(t *testing.T) {
 			t.Errorf("the command ran %d times, want 1: on the tree as it is alone", n)
 		}
 		for _, want := range []string{
-			"tried " + patches[0] + "  interrupted by SIGTERM, the build was ended",
-			"not tried: " + patches[1],
-			"tried 0 of 2 patches; interrupted by SIGTERM during " + patches[0] + "; 1 patch not tried",
+			"tried " + short(patches[0]) + "  interrupted by SIGTERM, the build was ended",
+			"not tried: " + short(patches[1]),
+			"tried 0 of 2 patches; interrupted by SIGTERM during " + short(patches[0]) + "; 1 patch not tried",
 		} {
 			if !strings.Contains(errOut, want) {
 				t.Errorf("stderr lacks %q: %q", want, errOut)
@@ -493,7 +494,7 @@ func TestEachBuildInterrupted(t *testing.T) {
 			t.Errorf("tree changed: %v", diff)
 		}
 		for _, want := range []string{
-			"not tried: " + patches[0] + ", " + patches[1],
+			"not tried: " + short(patches[0]) + ", " + short(patches[1]),
 			"tried 0 of 2 patches; interrupted by SIGTERM; 2 patches not tried",
 		} {
 			if !strings.Contains(errOut, want) {
@@ -521,7 +522,7 @@ func TestEachBuildInterrupted(t *testing.T) {
 		if n := markerLines(t, ran); n != 1 {
 			t.Errorf("the command ran %d times, want 1: on the tree as it is, and not after the signal", n)
 		}
-		if !strings.Contains(errOut, "tried "+patches[0]+"  interrupted by SIGTERM before the command ran") {
+		if !strings.Contains(errOut, "tried "+short(patches[0])+"  interrupted by SIGTERM before the command ran") {
 			t.Errorf("stderr = %q", errOut)
 		}
 	})
@@ -539,7 +540,7 @@ func TestEachBuildQuietAndDryRun(t *testing.T) {
 		if code != exitVerifyFailed {
 			t.Fatalf("exit %d: %s%s", code, out, errOut)
 		}
-		if strings.Contains(errOut, "tried "+patches[0]) {
+		if strings.Contains(errOut, "tried "+short(patches[0])) {
 			t.Errorf("quiet printed the caught patch's line: %q", errOut)
 		}
 		if l := eachLine(errOut, patches[1]); !strings.HasPrefix(l, "did not build") {
