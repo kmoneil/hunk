@@ -593,11 +593,22 @@ func FuzzAnUndoTakesOutOnlyThePatch(f *testing.F) {
 		f.Add([]byte(c[0]), []byte(c[1]), []byte(c[2]), []byte(c[3]), []byte(c[4]), byte(0), true)
 	}
 	f.Add([]byte(markerBlock()+"v\n"+markerBlock()+"w\n"), []byte("w"), []byte("v"), []byte("x\n"), []byte(""), byte(0), false)
+	// Every marker but the last is taken, so the undo is written under the
+	// last one, which a search that stopped a marker short would refuse.
+	short := strings.TrimSuffix(markerBlock(), DefaultMarker+strings.Repeat("@", markerTries-1)+" old\n")
+	f.Add([]byte(short+"v\n"+short+"w\n"), []byte("w"), []byte("v"), []byte("x\n"), []byte(""), byte(0), false)
+	// #205, the nightly's find: back turned every space into @ and then every
+	// @ into a space, and between the two the file held a line beginning with
+	// nine @s, which the undo of the first quotes. Neither the file before the
+	// batch nor after it held one.
+	f.Add([]byte("@@@@@@ old\n@@@@@@@@ old\n@@ old\n@@@@ old"), []byte(" "), []byte("@"), []byte("0"), []byte(""), byte(30), true)
 	f.Fuzz(func(t *testing.T, start, a, b, more, d []byte, end byte, back bool) {
 		var hunks []Hunk
+		between := start // the file as a leaves it, before back
 		if n := bytes.Count(start, a); len(a) > 0 && n > 0 {
 			hunks = append(hunks, Hunk{Op: OpReplace, Path: "a.txt", Line: 1, Count: n, Old: a, New: b})
-			if m := bytes.Count(bytes.Replace(start, a, b, n), b); back && len(b) > 0 && m > 0 {
+			between = bytes.Replace(start, a, b, n)
+			if m := bytes.Count(between, b); back && len(b) > 0 && m > 0 {
 				hunks = append(hunks, Hunk{Op: OpReplace, Path: "a.txt", Line: 2, Count: m, Old: b, New: a})
 			}
 		}
@@ -653,9 +664,12 @@ func FuzzAnUndoTakesOutOnlyThePatch(f *testing.F) {
 		n := left[0]
 		if n.UndoErr != nil {
 			// Known by the input, not by the words: every marker up to the
-			// last one tried has to begin a line the undo would quote.
+			// last one tried has to begin a line the undo would quote: a line
+			// of the file before the batch, after it, or as a leaves it, which
+			// the undo of a quotes when back has changed it since. The file
+			// before an append or a prepend is wrote without the lines it adds.
 			last := []byte("\n" + DefaultMarker + strings.Repeat("@", markerTries-1))
-			if !bytes.Contains(slices.Concat([]byte("\n"), start, []byte("\n"), wrote), last) {
+			if !bytes.Contains(slices.Concat([]byte("\n"), start, []byte("\n"), between, []byte("\n"), wrote), last) {
 				t.Fatalf("no undo: %v", n.UndoErr)
 			}
 			return
