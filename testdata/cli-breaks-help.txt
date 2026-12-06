@@ -1,0 +1,60 @@
+hunk breaks prints a break set: one patch for every line of FILE that
+matches a pattern, with the match replaced, for --try CMD --each to try one at
+a time.
+
+  hunk breaks --re PATTERN --with TEXT [flags] FILE... > set.hunk
+  hunk --try CMD --build BUILD --each set.hunk
+
+On stdout, for each line that --re matches: "@@ patch NAME", "@@ file FILE",
+"@@ old" with the line, and "@@ new" with the line as --with leaves it. The old
+text is grown by whole lines, above and below, until FILE holds it exactly
+once, so every patch of the set applies alone. NAME is FILE's name without
+its directories or extension, then the line's number: map-212. Where two
+FILEs would give one name, each FILE's whole path is used. On stderr, a count
+for each FILE and for the set.
+
+Every patch is checked before any is printed: read back as --each reads it,
+and matched against FILE. Nothing is written to the tree.
+
+PATTERN is a Go regular expression (RE2), matched against each line without
+its line ending. TEXT replaces each match; in it $1 is the first group, ${name}
+a named one, and $$ a dollar sign. RE2 has no lookahead, so "seed, but not
+before a colon" is written by capturing what follows and putting it back:
+
+  hunk breaks --re 'hash_seed(\s*[^\s:]|$)' --with '0$1' src/map.zig
+
+A line that --with leaves as it was gets no patch, and the count says how
+many there were.
+
+FLAGS
+
+  --re PATTERN          The lines to break: those PATTERN matches. Required.
+  --with TEXT           What each match becomes. Required, and not empty: to
+                        take a match out, capture what stays and give "$1".
+  --each-match          One patch for each match rather than for each line, a
+                        line with two matches giving two, named NAME-1 and
+                        NAME-2: each has one match replaced and the rest of
+                        the line as it is.
+  --skip-re PATTERN     Leave out the lines PATTERN matches, comments for
+                        instance: '^\s*//'.
+  --stop-at PATTERN     Leave out the first line PATTERN matches and every
+                        line after it, for tests at the foot of a file:
+                        '^test "'. Those lines still count as context.
+  --marker STR          Directive prefix. (@@) Give the same one to the hunk
+                        that tries the set. For when a line of FILE would
+                        read as a directive.
+  --root DIR            Resolve each FILE here, as the run will. (cwd)
+  --allow-outside-root  Permit a FILE that resolves outside --root.
+
+REFUSALS
+
+A refusal is written twice: on stderr, and on stdout as an "@@ end" line that
+carries the reason, which no patch may hold. So a set written to a file by a
+call that was refused is refused by --each, not tried as an empty one.
+
+  1  a flag, a pattern that does not compile, a $ in --with that names no
+     group of --re, no FILE, or a FILE given twice
+  2  a FILE refused as the apply would refuse it, no line of any FILE that
+     matches and changes, or a line whose patch cannot be written under the
+     marker or would not apply
+  5  I/O error

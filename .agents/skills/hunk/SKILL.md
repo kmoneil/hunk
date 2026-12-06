@@ -608,6 +608,19 @@ too: `go vet ./...` or `go test -run '^$' ./...`, `zig test --test-no-exec
 FILE`, `cargo test --no-run`; `go build ./...` and `cargo build` leave them
 out.
 
+**When the breaks are one replacement at many sites, let `hunk breaks` write
+the set**, rather than a script that prints a patch per `grep` hit:
+`hunk breaks --re 'hash_seed' --with '0' src/map.zig > plants.hunk`. It prints one
+`@@ patch` for each line the pattern matches, with every match on it replaced
+(`--each-match` for one patch per match), and grows each old text by whole
+lines until the file holds it once, which is the step a script gets wrong.
+The pattern is Go's regexp, with no lookahead: capture what must follow and
+put it back, `--re 'seed(\s*[^\s:]|$)' --with '0$1'`. `--skip-re '^\s*//'`
+leaves comment lines out and `--stop-at '^test "'` everything from the first
+test on. Every patch is checked against the file before any is printed, and a
+refusal lands in the output file as an `@@ end` line that `--each` refuses.
+It cannot tell whether a break compiles, so run the set with `--build`.
+
 **To compare patches by what the command prints**, such as a benchmark for
 each version of a function, add `--measure`, and `--rounds N` to run them N
 times, interleaved. Each round runs the command on the tree as it is, named
