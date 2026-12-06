@@ -893,8 +893,10 @@ type jsonReport struct {
 	// the tree itself was never written: under --each, once the copy was
 	// made, and for one --try, once the batch was in it.
 	Isolated bool `json:"isolated,omitempty"`
-	// Copy is that copy, once it was made (#132).
-	Copy *jsonCopy `json:"copy,omitempty"`
+	// Copy is that copy, once it was made (#132), and under --jobs the first
+	// of them: Copies is every one, where there is more than one (#207).
+	Copy   *jsonCopy   `json:"copy,omitempty"`
+	Copies []*jsonCopy `json:"copies,omitempty"`
 	// NotRestored is what a commit that failed part-way could not put back.
 	// The verify's own list is inside Verify.
 	NotRestored []jsonRestore `json:"not_restored,omitempty"`
@@ -1046,6 +1048,7 @@ type jsonEach struct {
 	Measure          bool            `json:"measure,omitempty"`
 	Rounds           int             `json:"rounds,omitempty"`
 	Runs             int             `json:"runs,omitempty"`
+	Jobs             int             `json:"jobs,omitempty"`
 	Baseline         *jsonEachRun    `json:"baseline,omitempty"`
 	TryBaseline      *jsonEachRun    `json:"try_baseline,omitempty"`
 	BaselineAfter    *jsonEachRun    `json:"baseline_after,omitempty"`

@@ -137,6 +137,11 @@ type eachConfig struct {
 	// runs is --runs (#198), 1 unless given: how many times the command runs
 	// with no patch applied, before and after, and under each patch.
 	runs int
+	// jobs is --jobs (#207), 1 unless given: how many copies of the tree an
+	// --isolated run tries patches in at once. copies is every copy made,
+	// the first of them copied.
+	jobs   int
+	copies []copyMade
 }
 
 // eachBase is the name of a run with no patch applied: in HUNK_PATCH under
@@ -430,185 +435,102 @@ func eachDryRun(cfg eachConfig, patches []*eachPatch, stdout io.Writer) int {
 }
 
 // eachRun is the loop: each patch applied alone, the command run, every file
-// put back, a line per patch to stderr as it finishes.
+// put back, a line per patch to stderr as it finishes. Under --jobs (#207)
+// several copies of the tree each take the next patch as they come free, and
+// what the runs on the tree as it is do, before the first patch and after the
+// last, each copy does at the same time (jobs.go).
 func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io.Writer, interrupted *os.Signal) int {
 	// One channel for the whole run: the handler goes in at the first patch's
 	// commit and stays, so a signal between patches is seen too, rather than
 	// killing hunk between two consistent states and reading as a crash.
 	sigs := make(chan os.Signal, 1)
 	defer signal.Stop(sigs)
-	stop := Stop{Timeout: cfg.timeout, Signals: sigs}
 	if cfg.measure {
 		// Every run is an entry of its own from here, the report's and
 		// --json's included: the tree as it is first in each round (#154).
 		patches = measureRuns(patches, cfg.rounds)
 	}
-	width := eachNameWidth(patches)
 	start := time.Now()
 
-	tried, zeros, timeouts, notBuilt, unmatched, partial := 0, 0, 0, 0, 0, 0
-	stopAt := -1      // index of the patch the run stopped at, -1 for none
-	var stopErr error // a mid-run refusal or I/O failure, reported before the summary
-	var sig os.Signal // the signal that ended the run, re-raised by main
+	// early is the signal that ended the run before its first patch, and todo
+	// is nil then.
+	var early os.Signal
 	todo := patches
 
 	// The handler goes in before anything runs: every command runs in its
 	// own process group, and would run on after a Ctrl-C that killed hunk.
 	notifyInterrupts(sigs)
-	var bases eachBaselines
+	workers := []*eachWorker{{tree: tree}}
 	if cfg.isolated {
 		// Every patch has matched the tree itself, and from here the run is
 		// in a copy of it (#130), the runs on the tree as it is included.
 		// Nothing but the command writes in the copy, so a file it rewrote
 		// is put back regardless, as under --verify-may-format, and the next
-		// patch is tried against the copy as it was made.
-		copied, made, remove, err := isolate(tree, cfg.links, func() os.Signal { return pending(sigs) })
+		// patch is tried against the copy as it was made. Under --jobs there
+		// are as many copies as jobs, and no more than there are patches.
+		copies, made, clean, err := copiesFor(cfg, tree, max(1, min(cfg.jobs, len(patches))), sigs, stderr)
+		defer clean()
 		var ci *copyInterrupted
 		switch {
 		case errors.As(err, &ci):
-			sig, stopAt, todo = ci.sig, 0, nil
+			early, todo = ci.sig, nil
 		case err != nil:
-			return eachBaselineRefused(cfg, patches, bases, nil, err.Error(), ExitCode(err), stdout, stderr)
+			return eachBaselineRefused(cfg, patches, eachBaselines{}, nil, err.Error(), ExitCode(err), stdout, stderr)
 		default:
-			defer removeOrWarn(remove, stderr)
-			defer func() { _ = copied.Close() }()
 			cfg.letGo()
-			tree = copied
-			cfg.verifyFormat, cfg.inCopy, cfg.copied = true, true, &made
+			workers = copies
+			cfg.verifyFormat, cfg.inCopy, cfg.copied, cfg.copies = true, true, &made[0], made
 			if !cfg.quiet {
-				writeCopied(stderr, made)
+				for _, m := range made {
+					writeCopied(stderr, m)
+				}
 			}
 		}
 	}
+	defer fanOut(sigs, workers, cfg.timeout)()
+
 	// Under --measure neither run below is a gate: the tree as it is is the
 	// base entry of each round, built first where there is a build, and how
 	// it ends is its line (#154).
-	if sig == nil && cfg.build != "" && !cfg.measure {
-		// The build on the tree as it is, before any patch: one that fails
-		// here fails under every patch, and "did not build" would be true of
-		// each line and false about each patch.
-		b, err := runOnTheTree(cfg.build, cfg.verifyLines, cfg, tree, stop, baseEnv...)
-		if err != nil {
-			return eachBaselineRefused(cfg, patches, bases, nil,
-				fmt.Sprintf("could not run the --build command: %v; nothing was tried", err), exitIO, stdout, stderr)
-		}
-		bases.build = b
+	var bases eachBaselines
+	if early == nil && !cfg.measure {
+		inEach(workers, func(w *eachWorker) { w.sig, w.refused = eachBefore(cfg, w) })
+		interruptedIn := firstWorker(workers, func(w *eachWorker) bool { return w.sig != nil })
+		refusedIn := firstWorker(workers, func(w *eachWorker) bool { return w.refused != nil })
 		switch {
-		case b.Signal != nil:
-			sig, stopAt, todo = b.Signal, 0, nil
-		case !b.OK:
-			return eachBaselineRefused(cfg, patches, bases, b, cfg.inACopy(baselineFailure("the build", b, "not built")), exitUsage, stdout, stderr)
-		}
-	}
-	if sig == nil && !cfg.measure {
-		// The command on the tree as it is, after the build's, which is the
-		// more precise refusal when the tree does not build: one that fails
-		// here, every patch would read as caught.
-		cs, err := baseRuns(cfg, tree, stop)
-		if err != nil {
-			return eachBaselineRefused(cfg, patches, bases, nil,
-				fmt.Sprintf("could not run the --try command: %v; nothing was tried", err), exitIO, stdout, stderr)
-		}
-		c := cs[len(cs)-1]
-		bases.command, bases.commandRuns = c, cs
-		switch {
-		case c.Signal != nil:
-			sig, stopAt, todo = c.Signal, 0, nil
-		case c.TimedOut > 0:
-			return eachBaselineRefused(cfg, patches, bases, c, cfg.inACopy(baselineFailure("the command", c, "timed out")), exitUsage, stdout, stderr)
-		case !c.OK:
-			return eachBaselineRefused(cfg, patches, bases, c, cfg.inACopy(baselineFailure("the command", c, "caught")), exitUsage, stdout, stderr)
+		case interruptedIn != nil:
+			early, todo, bases = interruptedIn.sig, nil, interruptedIn.bases
+		case refusedIn != nil:
+			r := refusedIn.refused
+			return eachBaselineRefused(cfg, patches, refusedIn.bases, r.failed, cfg.refusedBefore(r, workers), r.code, stdout, stderr)
+		default:
+			bases = workers[0].bases
 		}
 	}
 
-	for i, ep := range todo {
-		if s := pending(sigs); s != nil {
-			// Between patches: the tree is whole and nothing is running.
-			sig = s
-			stopAt = i
-			break
-		}
-		var tryErr error
-		if ep.base {
-			tryErr = tryBase(cfg, ep, tree, sigs, stop)
-		} else {
-			txn := NewTxn(tree, cfg.opt)
-			txn.beforeCommit = func() { notifyInterrupts(sigs) }
-			// A file left alone gets the patch that takes this one back out
-			// of it (#197), unless it is in the copy, which is removed.
-			txn.inverseMarker, txn.inverseArgs, txn.undoLeftAlone = cfg.marker, cfg.rootArgs, !cfg.inCopy
-			if _, err := txn.Run(ep.p); err != nil {
-				// The preflight matched every patch, so a refusal here means
-				// the tree changed under the run: by the command, or by
-				// another writer. Carrying on would score every later patch
-				// against a tree nobody validated.
-				stopAt, stopErr = i, err
-				var ve *ValidationError
-				if errors.As(err, &ve) {
-					ep.failures = ve.Failures
-				}
-				break
-			}
-			tryErr = tryOne(cfg, ep, txn, tree, sigs, stop)
-		}
-		for _, v := range []*Verify{ep.v, ep.build} {
-			if v != nil {
-				v.Isolated = cfg.inCopy
-			}
-		}
-		// Each run is read once, the last as ep.v.
-		for _, r := range ep.runs[:max(len(ep.runs)-1, 0)] {
-			cfg.read(r)
-		}
-		ep.figures = cfg.read(ep.v)
-		writeEachLine(cfg, stderr, width, ep)
-		if tryErr != nil {
-			// The command or the build could not start. The batch is back
-			// (or the line says what is not), and a shell that lost sh
-			// mid-run will not find it for the next patch either.
-			stopAt, stopErr = i, tryErr
-			break
-		}
-		v := ep.outcome()
-		if v.Signal != nil {
-			sig = v.Signal
-			stopAt = i
-			break
-		}
-		if len(v.NotRestored) > 0 {
-			stopAt = i
-			break
-		}
-		tried++
-		// A run that timed out ended the patch's runs, so it is the last.
-		// Of the rest, a patch is caught only when no run passed (#198).
-		switch passes := ep.passes(); {
-		case ep.v == nil:
-			notBuilt++
-		case v.TimedOut > 0:
-			timeouts++
-		case passes == len(ep.runs):
-			zeros++
-		case passes > 0:
-			partial++
-		case ep.unmatched():
-			unmatched++
-		}
+	turns := &eachTurns{cfg: cfg, todo: todo, ends: make([]turnEnd, len(todo)), width: eachNameWidth(patches), w: stderr, notify: sigs}
+	inEach(workers, turns.work)
+	o := turns.outcome()
+	if early != nil {
+		o.stopAt, o.sig = 0, early
 	}
-	o := eachOutcome{
-		tried: tried, zeros: zeros, timeouts: timeouts, notBuilt: notBuilt, unmatched: unmatched, partial: partial,
-		stopAt: stopAt, stopErr: stopErr, sig: sig, inCopy: cfg.inCopy, measure: cfg.measure,
+	o.inCopy, o.measure = cfg.inCopy, cfg.measure
+	if cfg.inCopy {
+		o.copies = len(workers)
 	}
-	if stopAt < 0 && o.caught() > 0 && !cfg.measure {
+	if o.stopAt < 0 && o.caught() > 0 && !cfg.measure {
 		// The tree as it is once more, the last patch back (#110). The runs
 		// before the first patch say the command could pass then; these say
 		// it still can, so that a catch is the patch's and not that of
 		// something that changed meanwhile. Only a catch needs it: a break
 		// that passed, hung or did not build is already the news. Under
 		// --measure nothing is a catch, and base ran in every round.
-		o.sig, o.afterErr = eachAfter(cfg, tree, stop, &bases)
+		inEach(workers, func(w *eachWorker) { w.sig, w.afterErr = eachAfter(cfg, w.tree, w.stop, &w.bases) })
+		after := afterOf(workers)
+		o.sig, o.afterErr = after.sig, after.afterErr
+		bases.buildAfter, bases.commandAfter, bases.commandAfterRuns = after.bases.buildAfter, after.bases.commandAfter, after.bases.commandAfterRuns
 	}
-	if cfg.measure && stopAt < 0 {
+	if cfg.measure && o.stopAt < 0 {
 		cfg.table = measureTableOf(patches, len(patches)/cfg.rounds)
 	}
 	o.bases = bases
@@ -622,6 +544,112 @@ func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io
 	}
 	writeEachEnd(cfg, patches, o, code, stdout, stderr)
 	return code
+}
+
+// baseRefusal is a run on the tree as it is, before the first patch, that
+// refuses the whole run: the run that failed, nil for one that could not
+// start, why, and the exit.
+type baseRefusal struct {
+	failed *Verify
+	why    string
+	code   int
+}
+
+// eachBefore is the runs on w's tree as it is before the first patch, into
+// w.bases: the build's, where there is one, since one that fails here fails
+// under every patch, and "did not build" would be true of each line and false
+// about each patch; then the command's, which is the less precise refusal
+// when the tree does not build, since one that fails here, every patch would
+// read as caught. It returns the signal that ended either, or why the run is
+// refused.
+func eachBefore(cfg eachConfig, w *eachWorker) (os.Signal, *baseRefusal) {
+	if cfg.build != "" {
+		b, err := runOnTheTree(cfg.build, cfg.verifyLines, cfg, w.tree, w.stop, baseEnv...)
+		if err != nil {
+			return nil, &baseRefusal{why: fmt.Sprintf("could not run the --build command: %v; nothing was tried", err), code: exitIO}
+		}
+		w.bases.build = b
+		switch {
+		case b.Signal != nil:
+			return b.Signal, nil
+		case !b.OK:
+			return nil, &baseRefusal{failed: b, why: baselineFailure("the build", b, "not built"), code: exitUsage}
+		}
+	}
+	cs, err := baseRuns(cfg, w.tree, w.stop)
+	if err != nil {
+		return nil, &baseRefusal{why: fmt.Sprintf("could not run the --try command: %v; nothing was tried", err), code: exitIO}
+	}
+	c := cs[len(cs)-1]
+	w.bases.command, w.bases.commandRuns = c, cs
+	switch {
+	case c.Signal != nil:
+		return c.Signal, nil
+	case c.TimedOut > 0:
+		return nil, &baseRefusal{failed: c, why: baselineFailure("the command", c, "timed out"), code: exitUsage}
+	case !c.OK:
+		return nil, &baseRefusal{failed: c, why: baselineFailure("the command", c, "caught"), code: exitUsage}
+	}
+	return nil, nil
+}
+
+// tryEntry is one entry's turn in w's tree: the patch applied, then tryOne,
+// or under --measure tryBase for the tree as it is, and what the runs printed
+// read. line is whether the entry has a line to print: a patch that no longer
+// applies has none, and its refusal is err. Any other err is a build or a
+// command that could not start.
+func tryEntry(cfg eachConfig, ep *eachPatch, w *eachWorker, notify chan<- os.Signal) (line bool, err error) {
+	if ep.base {
+		err = tryBase(cfg, ep, w.tree, w.sigs, w.stop)
+	} else {
+		txn := NewTxn(w.tree, cfg.opt)
+		txn.beforeCommit = func() { notifyInterrupts(notify) }
+		// A file left alone gets the patch that takes this one back out
+		// of it (#197), unless it is in the copy, which is removed.
+		txn.inverseMarker, txn.inverseArgs, txn.undoLeftAlone = cfg.marker, cfg.rootArgs, !cfg.inCopy
+		if _, runErr := txn.Run(ep.p); runErr != nil {
+			// The preflight matched every patch, so a refusal here means
+			// the tree changed under the run: by the command, or by
+			// another writer. Carrying on would score every later patch
+			// against a tree nobody validated.
+			var ve *ValidationError
+			if errors.As(runErr, &ve) {
+				ep.failures = ve.Failures
+			}
+			return false, runErr
+		}
+		err = tryOne(cfg, ep, txn, w.tree, w.sigs, w.stop)
+	}
+	for _, v := range []*Verify{ep.v, ep.build} {
+		if v != nil {
+			v.Isolated = cfg.inCopy
+		}
+	}
+	// Each run is read once, the last as ep.v.
+	for _, r := range ep.runs[:max(len(ep.runs)-1, 0)] {
+		cfg.read(r)
+	}
+	ep.figures = cfg.read(ep.v)
+	return true, err
+}
+
+// score counts a patch that was tried and put back into o. A run that timed
+// out ended the patch's runs, so it is the last. Of the rest, a patch is
+// caught only when no run passed (#198).
+func (o *eachOutcome) score(ep *eachPatch) {
+	o.tried++
+	switch passes := ep.passes(); {
+	case ep.v == nil:
+		o.notBuilt++
+	case ep.v.TimedOut > 0:
+		o.timeouts++
+	case passes == len(ep.runs):
+		o.zeros++
+	case passes > 0:
+		o.partial++
+	case ep.unmatched():
+		o.unmatched++
+	}
 }
 
 // tryOne is one patch's turn once its batch is on disk: the build where there
@@ -897,6 +925,7 @@ type eachOutcome struct {
 	bases                  eachBaselines     // the runs on the tree as it is, before and after
 	afterErr               *afterCannotStart // a run after the last patch that could not start
 	inCopy                 bool              // the run was in a copy of the tree, under --isolated (#130)
+	copies                 int               // how many copies it was in, under --jobs more than one (#207)
 	measure                bool              // --measure: no run is a catch (#154)
 }
 
@@ -994,7 +1023,10 @@ func writeEachEnd(cfg eachConfig, patches []*eachPatch, o eachOutcome, code int,
 		w = stdout
 	}
 	where := "and put back every file"
-	if o.inCopy {
+	switch {
+	case o.copies > 1:
+		where = fmt.Sprintf("in %d copies of the tree", o.copies)
+	case o.inCopy:
 		where = "in a copy of the tree"
 	}
 	switch {
@@ -1284,6 +1316,14 @@ func eachJSON(cfg eachConfig, patches []*eachPatch, bases eachBaselines, code in
 	}
 	if cfg.runs > 1 {
 		je.Runs = cfg.runs
+	}
+	if len(cfg.copies) > 1 {
+		// As many as the run was in: --jobs, or the patches where they
+		// were fewer.
+		je.Jobs = len(cfg.copies)
+		for i := range cfg.copies {
+			out.Copies = append(out.Copies, jsonCopyOf(&cfg.copies[i]))
+		}
 	}
 	if cfg.table != nil {
 		je.Table = cfg.table.json()

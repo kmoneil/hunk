@@ -170,6 +170,18 @@ FLAGS
                         real path, for writing too, so name what the command
                         reads. Refused when PATH is absolute, missing, or is,
                         holds or is in the tree.
+  --jobs N              With --try --each --isolated: make N copies of the
+                        tree, no more than there are patches, and try each
+                        patch in whichever is free, so N are tried at a time.
+                        One report, its lines in the order of the patches
+                        whatever order they end in. The --build and the
+                        command run with no patch applied in every copy, all
+                        at once, before the first patch and after the last:
+                        a command that cannot run beside itself, for a port
+                        or a file outside --root that every copy shares,
+                        refuses the run there. Refused without --isolated,
+                        since two patches cannot be in one tree at once, and
+                        with --measure. (1)
   --timeout DURATION    End the --verify or --try command after DURATION, such
                         as 90s or 5m, and everything it started with it: exit
                         3 under --verify, rolled back, and 124 under --try, put

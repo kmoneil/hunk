@@ -271,6 +271,18 @@ FLAGS
                         real path, for writing too, so name what the command
                         reads. Refused when PATH is absolute, missing, or is,
                         holds or is in the tree.
+  --jobs N              With --try --each --isolated: make N copies of the
+                        tree, no more than there are patches, and try each
+                        patch in whichever is free, so N are tried at a time.
+                        One report, its lines in the order of the patches
+                        whatever order they end in. The --build and the
+                        command run with no patch applied in every copy, all
+                        at once, before the first patch and after the last:
+                        a command that cannot run beside itself, for a port
+                        or a file outside --root that every copy shares,
+                        refuses the run there. Refused without --isolated,
+                        since two patches cannot be in one tree at once, and
+                        with --measure. (1)
   --timeout DURATION    End the --verify or --try command after DURATION, such
                         as 90s or 5m, and everything it started with it: exit
                         3 under --verify, rolled back, and 124 under --try, put
@@ -403,6 +415,7 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 		rounds       = fs.Int("rounds", 1, "")
 		runs         = fs.Int("runs", 1, "")
 		isolated     = fs.Bool("isolated", false, "")
+		jobs         = fs.Int("jobs", 1, "")
 		inverseTo    = fs.String("inverse-to", "", "")
 		verifyFormat = fs.Bool("verify-may-format", false, "")
 		verifyLines  = fs.Int("verify-lines", 40, "")
@@ -640,6 +653,26 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 	if len(links) > 0 && !*isolated {
 		return fail(exitUsage, errors.New("--isolated-link links a path beside the copy --isolated makes, and does nothing without --isolated"), "")
 	}
+	// --jobs is a way of running --each in several copies of the tree at
+	// once (#207), so it needs the copies, and runs timed beside each other
+	// are no measurement.
+	jobsGiven := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "jobs" {
+			jobsGiven = true
+		}
+	})
+	switch {
+	case jobsGiven && !*each:
+		return fail(exitUsage, errors.New("--jobs tries several patches at a time under --try CMD --isolated --each, and does nothing without --each"), "")
+	case *jobs < 1:
+		return fail(exitUsage, fmt.Errorf("--jobs must be at least 1, not %d", *jobs), "")
+	case jobsGiven && *measure:
+		return fail(exitUsage, errors.New("--jobs and --measure cannot both be set; runs timed beside each other are not the measurement"), "")
+	case *jobs > 1 && !*isolated:
+		return fail(exitUsage, fmt.Errorf("--jobs %d tries %d patches at a time, and two patches cannot be in one tree at once; "+
+			"add --isolated, which gives each its own copy of the tree", *jobs, *jobs), "")
+	}
 	// --inverse-to writes the patch that undoes a batch that stays (#155).
 	// --try and --each put every file back, and --dry-run writes nothing.
 	// A file already there may be the inverse of an earlier batch nobody
@@ -798,6 +831,7 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 			timeout: timeout, verifyLines: *verifyLines, everyTail: linesGiven, verifyFormat: *verifyFormat,
 			dryRun: *dryRun, asJSON: *asJSON, quiet: *quiet, isolated: *isolated, links: beside, letGo: unlock,
 			measure: *measure, rounds: *rounds, count: counter, rootArgs: rootArgs(*root, *allowOutside), runs: *runs,
+			jobs: *jobs,
 		}, tree, stdout, stderr, interrupted)
 	}
 
