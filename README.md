@@ -949,6 +949,62 @@ has to compile what the tests compile: `go vet ./...` or `go test -run '^$'
 `-f` given twice is refused rather than read as the last one, which it
 silently was before `--each` existed.
 
+### Writing a break set from a pattern: `hunk breaks`
+
+Where the breaks are all of one kind, a value passed at forty call sites and
+each to be replaced in turn to see that a test notices, the set does not have
+to be written by hand or by a script. `hunk breaks` prints it: one patch for
+every line of a file that a pattern matches, with the match replaced.
+
+```sh
+hunk breaks --re '(?:self\.|opts\.)?hash_seed(\s*[^\s:]|$)' --with '0$1' --stop-at '^test "' src/map.zig > plants.hunk
+hunk --try 'zig build test' --build 'zig build' --each plants.hunk
+```
+
+```
+@@ patch map-212
+@@ file src/map.zig
+@@ old
+    var it = self.items.iterator(self.hash_seed);
+
+@@ new
+    var it = self.items.iterator(0);
+
+```
+
+Each patch's old text is its line, grown by whole lines above and below until
+the file holds it exactly once, so every patch applies alone. That growing is
+the part a script gets wrong: a line that is the same in two functions, or a
+line whose text is inside a more indented copy of itself. A patch is named by
+its file, without directories or extension, and its line, `map-212`; where
+two files given together would share a name, each file's whole path is used.
+On stderr, a count for each file, and for the set where there are several.
+
+The pattern is a Go regular expression (RE2), as `@@ re` has it, matched
+against each line without its line ending. The replacement is a template:
+`$1` is the first group, `${name}` a named one, `$$` a dollar sign. RE2 has no
+lookahead, so "not before a colon" is written as above, by capturing what
+follows the match and putting it back. A match the replacement leaves as it
+was gets no patch, and the count says how many there were.
+
+- `--each-match` writes one patch for each match rather than each line, named
+  `map-212-1`, `map-212-2`: a line with two call sites is then proven twice.
+- `--skip-re RE` leaves out the lines RE matches, comments for instance.
+- `--stop-at RE` leaves out the first line RE matches and every line after
+  it, for tests at the foot of a file. Both kinds of line still serve as
+  context.
+- `--marker`, `--root` and `--allow-outside-root` are the apply's.
+
+Before anything is printed, every patch is read back as `--each` reads one and
+matched against the file, so the set is one `--each` takes. A line that cannot
+be a patch, because it would read as a directive under the marker or because
+the apply would refuse it, refuses the whole set, exit 2, naming the line.
+Nothing is written to the tree. A refusal is printed on stderr and, as
+`hunk quote`'s is, on stdout as an `@@ end` line, so a set redirected to a
+file by a call that was refused is refused by `--each` and not tried as an
+empty one. What it cannot know is whether a break compiles: that is what
+`--build` is for.
+
 ### Comparing patches: `--measure`
 
 `--each` scores each run by the command's exit, for breaks. To compare patches

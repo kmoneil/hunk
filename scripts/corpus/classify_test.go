@@ -886,7 +886,9 @@ var reportGoldens = map[string]int{
 	// #119: "hunk invert --help" likewise, and hunk invert's refusal, which
 	// on its own applies nothing, as a quote's does not; piped into an apply
 	// it reaches the classifier as the apply's parse error, as a quote's does.
-	"cli-invert-help":    ExitProbe,
+	"cli-invert-help": ExitProbe,
+	// #203: "hunk breaks --help" likewise.
+	"cli-breaks-help":    ExitProbe,
 	"cli-invert-refusal": ExitProbe,
 	// #92: a report followed by a warning of a mistyped delimiter, which
 	// changes no exit.

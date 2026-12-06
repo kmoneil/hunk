@@ -110,6 +110,9 @@ const usage = `hunk applies literal text edits, in batches, as one transaction.
                                block without pasting it; see its --help
   hunk invert [-f PATCH]       print the patch that undoes a patch, to check
                                and apply like any other; see its --help
+  hunk breaks --re RE --with TEXT FILE...
+                               print a break set for --each, one patch for
+                               each line RE matches; see its --help
 
 Nothing is written until every hunk in the batch is known to match exactly as
 many times as it claimed, and until every target is known to be unchanged since
@@ -401,6 +404,10 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 	if len(args) > 0 && args[0] == "invert" {
 		return runInvert(args[1:], stdin, stdout, stderr)
 	}
+	// breaks reads files and writes a break set, and touches no tree.
+	if len(args) > 0 && args[0] == "breaks" {
+		return runBreaks(args[1:], stdout, stderr)
+	}
 
 	fs := flag.NewFlagSet("hunk", flag.ContinueOnError)
 	fs.SetOutput(io.Discard) // the errors are written below, once, to stderr
@@ -562,6 +569,9 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 		}
 		if fs.Arg(0) == "invert" {
 			return fail(exitUsage, errors.New(`invert is a subcommand and comes first, its flags after it; run "hunk invert --help"`), "")
+		}
+		if fs.Arg(0) == "breaks" {
+			return fail(exitUsage, errors.New(`breaks is a subcommand and comes first, its flags after it; run "hunk breaks --help"`), "")
 		}
 		return fail(exitUsage, fmt.Errorf("unexpected argument %q; the patch comes from stdin or -f", fs.Arg(0)), "")
 	}
@@ -1171,6 +1181,10 @@ var valueFlags = map[string]string{
 	"f":          "path",
 	"root":       "path",
 	"new":        "path",
+	"re":         "pattern",
+	"skip-re":    "pattern",
+	"stop-at":    "pattern",
+	"with":       "text",
 	"timeout":    "duration",
 	"inverse-to": "path",
 }

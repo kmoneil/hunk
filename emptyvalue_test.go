@@ -268,7 +268,7 @@ func helpValueFlags(help string) []string {
 	return flags
 }
 
-// Every flag the three --help texts spell with a value is refused when given
+// Every flag the four --help texts spell with a value is refused when given
 // an empty one, at exit 1, saying which flag and that the value was empty,
 // with nothing written. The list is --help's, so a flag added there is held to
 // this without anybody remembering to add a row.
@@ -279,8 +279,8 @@ func TestEveryValueFlagRefusesAnEmptyValue(t *testing.T) {
 		"hunk --isolated-link": {"--try", "true", "--isolated"},
 		"hunk --each":          {"--try", "true"},
 	}
-	trailing := map[string][]string{"hunk quote": {"f.txt", "1", "1"}}
-	sub := map[string]string{"hunk": usage, "hunk invert": invertUsage, "hunk quote": quoteUsage}
+	trailing := map[string][]string{"hunk quote": {"f.txt", "1", "1"}, "hunk breaks": {"f.txt"}}
+	sub := map[string]string{"hunk": usage, "hunk invert": invertUsage, "hunk quote": quoteUsage, "hunk breaks": breaksUsage}
 	total := 0
 	for command, help := range sub {
 		flags := helpValueFlags(help)
@@ -317,6 +317,6 @@ func TestEveryValueFlagRefusesAnEmptyValue(t *testing.T) {
 	}
 	// The apply's alone has twelve; fewer means the pattern missed some.
 	if total < 15 {
-		t.Errorf("found %d flags with a value across the three --help texts; the pattern is missing some", total)
+		t.Errorf("found %d flags with a value across the four --help texts; the pattern is missing some", total)
 	}
 }

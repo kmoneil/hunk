@@ -84,8 +84,13 @@ jobs:
           go-version-file: go.mod
       # go test directly rather than through make: the runners do not all have
       # a usable make, and the Makefile's shell recipes assume a POSIX one.
+      #
+      # 600s, not 300s: on 2026-12-06 the Windows runner, where every fsync
+      # under -race is slow, took between 4m38s and 4m58s for this step as
+      # main had it, and the tests of hunk breaks (#203) took the suite past
+      # five minutes with no test stuck. ubuntu and macOS take under three.
       - name: test
-        run: go test -race -count=1 -timeout=300s ./...
+        run: go test -race -count=1 -timeout=600s ./...
 
   gates:
     name: dependency and network gates
