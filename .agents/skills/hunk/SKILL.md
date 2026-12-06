@@ -426,6 +426,34 @@ another file name for each batch: one that exists is refused, since it may be
 an undo not yet applied. For a check you run at once, `--try CMD` is simpler
 still: it puts every file back whatever the command says.
 
+**When a pre-commit hook checks the working tree**, and the check passes only
+with all the work there, taking a patch out fails the commit it was taken out
+for. Then the change has to go into git's index while the working tree stays
+as it is, which is what `git add -p` does and an agent cannot drive. `hunk`
+never writes under `.git`, so it edits a copy of the file as the index has it,
+and git takes the copy in:
+
+```sh
+d=$(mktemp -d)
+git show :budget.txt > "$d/budget.txt"
+hunk --root "$d" -f first.hunk
+mode=$(git ls-files -s budget.txt | cut -d' ' -f1)
+git update-index --cacheinfo "$mode,$(git hash-object -w --no-filters "$d/budget.txt"),budget.txt"
+git diff --cached budget.txt
+git diff budget.txt
+git commit -m 'the first change alone'
+```
+
+`first.hunk` names `budget.txt` as any patch would, and holds only the change
+to commit; a file in a directory needs that directory made under `$d` first.
+Start from `:budget.txt`, the index's copy, and not `HEAD:budget.txt`, which
+would drop whatever is already staged in the file. The mode comes from the
+index too, not typed. Read both diffs before the commit: `git diff --cached`
+is what the commit will hold, and `git diff` is what stays out of it. A line
+of the patch's new text marked `-` there means the working tree never had the
+change the index was just given. Commit without `-a`, which would stage the
+rest.
+
 ## When to reach for it, and when not
 
 `hunk` earns its keep when an edit has something to go wrong: several changes
