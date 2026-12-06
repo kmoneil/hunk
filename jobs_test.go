@@ -295,9 +295,11 @@ func TestJobsInJSON(t *testing.T) {
 // is refused as one copy's is.
 func TestJobsRefusesACommandThatFailsBeforeTheFirstPatch(t *testing.T) {
 	// alone passes for the first run to take the lock, which then waits to
-	// see another run fail to.
+	// see another run fail to. The lock is a file the shell itself makes
+	// under noclobber, which fails where the file is there: two mkdir at
+	// once both exited 0 on the Ubuntu runner.
 	alone := func(marks string) string {
-		return strings.ReplaceAll(`if mkdir 'M/lock' 2>/dev/null; then
+		return strings.ReplaceAll(`if (set -C; : > 'M/lock') 2>/dev/null; then
 while [ ! -e 'M/lost' ]; do sleep 0.01; done
 else : > 'M/lost'; echo "the port is taken"; exit 1; fi`, "M", marks)
 	}
@@ -313,7 +315,7 @@ else : > 'M/lost'; echo "the port is taken"; exit 1; fi`, "M", marks)
 		_, rest := copyLines(t, tmp, errOut)
 		// The refusal, then the run that failed: its command and what it
 		// printed.
-		if code != exitUsage || out != "" || !strings.HasPrefix(rest, beside+"\n\n$ if mkdir ") || !strings.HasSuffix(rest, "\nthe port is taken\n(last 1 of 1 lines)\n") {
+		if code != exitUsage || out != "" || !strings.HasPrefix(rest, beside+"\n\n$ if (set -C; ") || !strings.HasSuffix(rest, "\nthe port is taken\n(last 1 of 1 lines)\n") {
 			t.Errorf("exit %d, stdout %q, stderr after the copy lines %q\nwant 1, none and %q, the command and its output", code, out, rest, beside)
 		}
 		golden(t, "cli-each-jobs-beside-itself", strings.ReplaceAll(rest, marks, "$MARKS"))
@@ -444,8 +446,8 @@ func TestASignalReachesEveryJob(t *testing.T) {
 		root, path, marks, tmp := jobsFixture(t, jobsSet)
 		signalAfter(t, marks+"/1", marks+"/2")
 		// Each copy's run leaves a mark of its own: the first to make 1,
-		// and the other 2.
-		command := strings.ReplaceAll(`mkdir 'M/1' 2>/dev/null || mkdir 'M/2'; sleep 30`, "M", marks)
+		// under noclobber, and the other 2.
+		command := strings.ReplaceAll(`(set -C; : > 'M/1') 2>/dev/null || : > 'M/2'; sleep 30`, "M", marks)
 		errOut := run(t, root, "--try", command, "--isolated", "--jobs", "2", "--each", path)
 		_, rest := copyLines(t, tmp, errOut)
 		if want := "not tried: set.hunk:a, set.hunk:b, set.hunk:c, set.hunk:d\ntried 0 of 4 patches; interrupted by SIGTERM; 4 patches not tried\n"; withoutHeading(rest) != want {

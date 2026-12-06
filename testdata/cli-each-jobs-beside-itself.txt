@@ -1,6 +1,6 @@
 hunk: the command exited 1 with no patch applied, so every patch would read as caught; nothing was tried; it passed in another of the 2 copies --jobs ran it in at once, so it may not be able to run beside itself: look for a port, or a file outside --root, that every copy shares
 
-$ if mkdir '$MARKS/lock' 2>/dev/null; then
+$ if (set -C; : > '$MARKS/lock') 2>/dev/null; then
 while [ ! -e '$MARKS/lost' ]; do sleep 0.01; done
 else : > '$MARKS/lost'; echo "the port is taken"; exit 1; fi
 the port is taken
