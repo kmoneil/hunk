@@ -650,6 +650,21 @@ copy. A link reaches the real path for writing too, so name only what the
 command reads. Under `--each --isolated`, 5 rather than 4 means the copy could
 not be put back between patches, and the tree is untouched.
 
+**When the set is long and the suite slow, add `--jobs N` to `--isolated`**,
+rather than dealing the patches into N files and starting a run in each of N
+copies you made. `hunk --try CMD --build BUILD --isolated --jobs 4 --each
+set.hunk` makes four copies and tries each patch in whichever is free: one
+report, its lines in the order of the patches, one summary, one exit, the
+copies removed at the end. The build and the command run with no patch applied
+in every copy at once, before the first patch and after the last. A command
+that cannot run beside itself, for a fixed port or a file outside `--root`
+that every copy shares, fails there in one copy while another passes, and the
+run is refused at exit 1, `it may not be able to run beside itself`: give
+each run its own port or file, or drop `--jobs`. Pick N by what the machine
+can run at once, since each copy builds and tests for itself; a `--timeout`
+that fits one run alone may be short for four. It is refused without
+`--isolated` and with `--measure`.
+
 **Pass `--timeout` whenever the command could run long**, below your tool's own
 limit for the call: `--timeout 90s` under a two-minute limit. It ends the
 command and everything it started, then rolls back (exit 3) or, under `--try`,

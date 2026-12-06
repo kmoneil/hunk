@@ -1142,6 +1142,61 @@ tree, which holds no patch, and when it is named twice or is inside another
 `PATH`. A link that cannot be made, as on Windows without the privilege to
 make one, is exit 5, with nothing run.
 
+#### Several patches at a time: `--jobs`
+
+`--each` tries its patches one after another, and a long break set under a
+slow suite takes hours: 262 planted bugs under a 35-second test command is
+two and a half. `--jobs N`, with `--isolated`, makes N copies of the tree and
+tries each patch in whichever copy is free, so N are tried at a time:
+
+```sh
+hunk --try 'zig build test' --build 'zig build' --isolated --jobs 4 --each plants.hunk
+```
+
+```
+copied the tree in 0.4s: 214 files, 3.1 MB, all cloned, in /tmp/hunk-isolated-1910187379
+copied the tree in 0.4s: 214 files, 3.1 MB, all cloned, in /tmp/hunk-isolated-1744986945
+copied the tree in 0.4s: 214 files, 3.1 MB, all cloned, in /tmp/hunk-isolated-884714043
+copied the tree in 0.4s: 214 files, 3.1 MB, all cloned, in /tmp/hunk-isolated-1942880511
+tried plants.hunk:off-by-one   the command exited 1 (35.2s)
+tried plants.hunk:wrong-sign   the command exited 1 (34.8s)
+tried plants.hunk:dropped-nil  the command exited 1 (36.1s)
+tried plants.hunk:swapped      the command exited 1 (35.5s)
+tried 4 patches in 4 copies of the tree; every command exited nonzero (108.9s)
+```
+
+It is one run and one report. The lines are in the order of the patches,
+whatever order they end in: a patch's line prints once every line before it
+has, so the first slow patch holds the lines of the quicker ones after it. The
+summary's time is the run's, not the sum of the patches'. The exit, the
+counts, `--build`, `--runs`, `--count`, `--timeout` and `HUNK_PATCH` are what
+they are for one copy. There are never more copies than patches, each is made
+before anything runs, and each has its line; every one is removed at the end.
+
+Each copy builds for itself. The `--build` and the command run with no patch
+applied in every copy, all at the same time, before the first patch and again
+after the last, so each copy starts from its own build and none is scored by a
+copy that could not pass. That is also where a command that cannot run beside
+itself is found, one that binds a fixed port or writes a file outside `--root`
+that every copy shares. Under a patch that would read as a catch. Here it
+fails in one copy while it passes in another, and the run is refused:
+
+```
+hunk: the command exited 1 with no patch applied, so every patch would read as caught; nothing was tried; it passed in another of the 4 copies --jobs ran it in at once, so it may not be able to run beside itself: look for a port, or a file outside --root, that every copy shares
+```
+
+Where the run stops, at a file not put back in a copy, a patch that no longer
+applies, a command that cannot start or a signal, no further patch is started
+and the ones under way run to their end, each with its line. The stop the
+summary names is the earliest patch that has one. A signal ends the command in
+every copy.
+
+`--jobs` is refused, exit 1, without `--each`, with `--measure`, since runs
+timed beside each other are not the measurement, below 1, and above 1 without
+`--isolated`, since two patches cannot be in one tree at once. In `--json`,
+`each.jobs` is the number of copies and `copies` has each, as `copy` has the
+first; a run in one copy has neither.
+
 ### When the command does not end
 
 `--timeout DURATION` (`90s`, `5m`) ends the `--verify` or `--try` command after

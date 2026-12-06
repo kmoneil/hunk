@@ -163,7 +163,9 @@ var (
 	// patches and no status is a catch, so "exited 0" in its summary is no
 	// verdict: a run that timed out or did not build is 3, and anything else
 	// 0. A stop is --each's, counted in runs rather than patches.
-	reEachVerdict     = regexp.MustCompile(`(?m)^tried \d+ patch(?:es)? (?:and put back every file|in a copy of the tree); (.*)$`)
+	// Under --jobs (#207), from 2026-12-06, the run is in several copies and
+	// its summary says how many.
+	reEachVerdict     = regexp.MustCompile(`(?m)^tried \d+ patch(?:es)? (?:and put back every file|in a copy of the tree|in \d+ copies of the tree); (.*)$`)
 	reMeasureVerdict  = regexp.MustCompile(`(?m)^tried base and \d+ patch(?:es)?(?: in \d+ rounds)? (?:and put back every file|in a copy of the tree); (.*)$`)
 	reEachStopped     = regexp.MustCompile(`(?m)^tried \d+ of \d+ (?:patch(?:es)?|runs?); `)
 	reEachNotRestored = regexp.MustCompile(`(?m)^tried \d+ of \d+ (?:patch(?:es)?|runs?); stopped at .*: \d+ files? (?:was|were) not restored( in the copy)?`)
