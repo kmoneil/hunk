@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -457,16 +458,18 @@ func TestASignalReachesEveryJob(t *testing.T) {
 	})
 }
 
-// A copy that cannot be made, once others have been, leaves none of them.
+// A copy that cannot be made, while others are, leaves none of them.
 func TestACopyThatFailsLeavesNoEarlierCopy(t *testing.T) {
 	root, path, _, tmp := jobsFixture(t, jobsSet)
 	must(t, os.Mkdir(filepath.Join(filepath.Dir(root), "lib"), 0o755))
-	// The first copy's link is not made, since nothing here reads it, and
-	// the second's cannot be.
-	orig, made := makeLink, 0
+	// The copies are made at once (#213), so whichever asks second for its
+	// link cannot have it. The others' are not made, since nothing here
+	// reads them.
+	orig := makeLink
+	var made atomic.Int32
 	t.Cleanup(func() { makeLink = orig })
 	makeLink = func(string, string) error {
-		if made++; made == 2 {
+		if made.Add(1) == 2 {
 			return errors.New("no more links")
 		}
 		return nil
@@ -475,8 +478,8 @@ func TestACopyThatFailsLeavesNoEarlierCopy(t *testing.T) {
 	if want := "hunk: could not copy the tree for --isolated: --isolated-link ../lib: no more links; nothing was run, and the tree is untouched\n"; code != exitIO || out != "" || errOut != want {
 		t.Errorf("exit %d, stdout %q, stderr %q\nwant 5, none and %q", code, out, errOut, want)
 	}
-	if made != 2 {
-		t.Errorf("%d links were tried, want the first copy's and the second's", made)
+	if made.Load() != 3 {
+		t.Errorf("%d links were tried, want every copy's, since they are made at once", made.Load())
 	}
 	assertNoCopyLeft(t, tmp)
 }

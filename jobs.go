@@ -1,9 +1,12 @@
 package main
 
 import (
+	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sync"
 	"time"
 )
@@ -20,7 +23,7 @@ import (
 //
 // So the run is one loop that one worker or several share. A worker is a tree
 // to try in: the tree itself, the one copy --isolated makes, or under --jobs
-// one of N copies, made one after another before anything runs. Each copy
+// one of N copies, all made at once before anything runs (#213). Each copy
 // builds and runs the command with no patch applied before the first patch,
 // all at once, as the one copy does: its build is its own, and a command that
 // cannot run beside itself, for a port or a file outside the root that every
@@ -61,26 +64,66 @@ type eachWorker struct {
 	afterErr *afterCannotStart
 }
 
-// copiesFor makes n copies of the tree, one after another, each a worker, and
-// says what each came to. clean closes and removes every copy made, the last
-// first, and is never nil; on an error it is what is left to call.
+// copiesFor makes n copies of the tree, each a worker, and says what each came
+// to. They are made at the same time (#213): one after another, the first
+// command waited for all n, 29 s of a run on a tree of 60,000 files. At once
+// they share copySlots, so the filesystem's limit sets how long they take
+// rather than their number. A copy that cannot be made does not end the
+// others, which are removed with it; the error is a signal's where one came,
+// since hunk dies of that, and else the first copy's. clean closes and
+// removes every copy made, and is never nil; on an error it is what is left
+// to call.
 func copiesFor(cfg eachConfig, tree *Tree, n int, sigs chan os.Signal, stderr io.Writer) (workers []*eachWorker, made []copyMade, clean func(), err error) {
-	var undo []func()
-	clean = func() {
-		for i := len(undo) - 1; i >= 0; i-- {
-			undo[i]()
-		}
+	copies := make([]*Tree, n)
+	removes := make([]func() error, n)
+	made = make([]copyMade, n)
+	errs := make([]error, n)
+	stop := func() os.Signal { return pending(sigs) }
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() { copies[i], made[i], removes[i], errs[i] = isolate(tree, cfg.links, stop) })
 	}
-	for range n {
-		copied, m, remove, err := isolate(tree, cfg.links, func() os.Signal { return pending(sigs) })
-		if err != nil {
-			return nil, nil, clean, err
-		}
-		undo = append(undo, func() { removeOrWarn(remove, stderr) }, func() { _ = copied.Close() })
-		workers = append(workers, &eachWorker{tree: copied})
-		made = append(made, m)
+	wg.Wait()
+	clean = func() { removeCopies(copies, removes, stderr) }
+	if err := copiesError(errs); err != nil {
+		return nil, nil, clean, err
+	}
+	for _, c := range copies {
+		workers = append(workers, &eachWorker{tree: c})
 	}
 	return workers, made, clean, nil
+}
+
+// copiesError is how making several copies at once ended, given each one's
+// error in the order made: a signal's where one came while any was being
+// made, since hunk dies of that; else the first copy's error; and nil when
+// every copy was made.
+func copiesError(errs []error) error {
+	var ci *copyInterrupted
+	if i := slices.IndexFunc(errs, func(e error) bool { return errors.As(e, &ci) }); i >= 0 {
+		return errs[i]
+	}
+	return cmp.Or(errs...)
+}
+
+// removeCopies closes every copy that was made, then removes them all at the
+// same time, and warns of each that could not all be removed, in the order
+// they were made. Each is closed first, since Windows will not remove a
+// directory an open os.Root holds.
+func removeCopies(copies []*Tree, removes []func() error, stderr io.Writer) {
+	errs := make([]error, len(copies))
+	var wg sync.WaitGroup
+	for i, c := range copies {
+		if c == nil {
+			continue
+		}
+		_ = c.Close()
+		wg.Go(func() { errs[i] = removes[i]() })
+	}
+	wg.Wait()
+	for _, err := range errs {
+		warnNotRemoved(err, stderr)
+	}
 }
 
 // fanOut gives each worker the signals that end its commands, with the
