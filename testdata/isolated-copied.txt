@@ -5,3 +5,5 @@ copied the tree in 41.0s: 34,345 files, 61.2 GB, in /tmp/hunk-isolated-291715524
 copied the tree in 0.0s: 1 file, 4 B, all cloned, in /tmp/hunk-isolated-2917155247
 copied the tree in 0.0s: 0 files, 0 B, in /tmp/hunk-isolated-2917155247
 copied the tree in 0.2s: 2 files, 1.5 kB, all cloned, in /tmp/odd<U+000A>name/hunk-isolated-1
+copied the tree, leaving out what git ignores, in 0.0s: 268 files, 13.9 MB, all cloned, in /tmp/hunk-isolated-2917155247
+copied the tree, leaving out what git ignores, in 0.0s: 268 files, 13.9 MB, in /tmp/hunk-isolated-2917155247

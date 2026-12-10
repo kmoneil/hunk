@@ -706,7 +706,11 @@ func writeCopied(w io.Writer, m copyMade) {
 	if m.Files == 1 {
 		files = "1 file"
 	}
-	fmt.Fprintf(w, "copied the tree in %.1fs: %s, %s", m.Seconds, files, byteSize(m.Bytes))
+	tree := "the tree"
+	if m.Tracked {
+		tree = "the tree, leaving out what git ignores,"
+	}
+	fmt.Fprintf(w, "copied %s in %.1fs: %s, %s", tree, m.Seconds, files, byteSize(m.Bytes))
 	if m.Clones && m.Files > 0 {
 		switch m.Cloned {
 		case m.Files:
@@ -926,13 +930,16 @@ type jsonCopy struct {
 	Bytes   int64   `json:"bytes"`
 	Cloned  *int    `json:"cloned,omitempty"`
 	Seconds float64 `json:"seconds"`
+	// Tracked is under --isolated-tracked (#214): the copy is what git
+	// lists, not all of the root.
+	Tracked bool `json:"tracked,omitempty"`
 }
 
 func jsonCopyOf(m *copyMade) *jsonCopy {
 	if m == nil {
 		return nil
 	}
-	j := &jsonCopy{Path: m.Dir, Files: m.Files, Bytes: m.Bytes, Seconds: m.Seconds}
+	j := &jsonCopy{Path: m.Dir, Files: m.Files, Bytes: m.Bytes, Seconds: m.Seconds, Tracked: m.Tracked}
 	if m.Clones {
 		cloned := m.Cloned
 		j.Cloned = &cloned

@@ -83,6 +83,8 @@ type copyMade struct {
 	Cloned  int
 	Clones  bool
 	Seconds float64
+	// Tracked says the copy is what git lists (#214), not all of the root.
+	Tracked bool
 }
 
 // copyError is a copy that could not be made: exit 5, with nothing run.
@@ -269,7 +271,7 @@ func besideTheCopy(t *Tree, top string, links []besideLink) (string, error) {
 // entry, and a signal it returns ends the copy with a *copyInterrupted. made
 // is what the copy came to, and remove takes it away, links and all. On an
 // error there is no copy left to remove.
-func isolate(t *Tree, links []besideLink, stop func() os.Signal) (c *Tree, made copyMade, remove func() error, err error) {
+func isolate(t *Tree, links []besideLink, only []string, stop func() os.Signal) (c *Tree, made copyMade, remove func() error, err error) {
 	start := time.Now()
 	top, err := os.MkdirTemp("", "hunk-isolated-")
 	if err != nil {
@@ -283,9 +285,9 @@ func isolate(t *Tree, links []besideLink, stop func() os.Signal) (c *Tree, made 
 	}
 	remove = func() error { return removeTheCopy(top) }
 	dir, err := besideTheCopy(t, top, links)
-	made = copyMade{Dir: dir, Clones: clones}
+	made = copyMade{Dir: dir, Clones: clones, Tracked: only != nil}
 	if err == nil {
-		err = copyRoot(t, top, dir, &made, stop)
+		err = copyRoot(t, top, dir, &made, stop, only)
 	}
 	if err == nil {
 		c, err = OpenTree(dir, false)
@@ -316,7 +318,14 @@ func isolate(t *Tree, links []besideLink, stop func() os.Signal) (c *Tree, made 
 // to a goroutine of its own once one of copySlots is free (#213). A file that
 // cannot be copied ends the walk at its next entry, and the copy waits for
 // every file under way before it says how it ended.
-func copyRoot(t *Tree, top, dst string, made *copyMade, stop func() os.Signal) error {
+//
+// only, when it is not nil, is every name to copy instead of the whole root
+// (#214, tracked.go). Each is copied with the directories above it, and a
+// directory is copied whole. A name already in the copy, listed twice or
+// under a directory listed or by another spelling the filesystem folds to
+// it, is not copied again. One that is not there is left out, and so is the
+// rest of one that runs through a link or a file, which is copied as it is.
+func copyRoot(t *Tree, top, dst string, made *copyMade, stop func() os.Signal, only []string) error {
 	type dirTimes struct {
 		path  string
 		mode  fs.FileMode
@@ -340,7 +349,7 @@ func copyRoot(t *Tree, top, dst string, made *copyMade, stop func() os.Signal) e
 	if rel, err := filepath.Rel(t.root, top); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		self = filepath.ToSlash(rel)
 	}
-	err := fs.WalkDir(t.r.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+	walk := func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return skipGone(err)
 		}
@@ -354,6 +363,14 @@ func copyRoot(t *Tree, top, dst string, made *copyMade, stop func() os.Signal) e
 			return fs.SkipDir
 		}
 		to := filepath.Join(dst, filepath.FromSlash(name))
+		if only != nil {
+			// Listed twice, or under a directory listed, or a directory
+			// made for what is in it: it is in the copy. A file still being
+			// copied is not there yet, and its second copy finds it.
+			if _, err := os.Lstat(to); err == nil {
+				return nil
+			}
+		}
 		switch d.Type() {
 		case fs.ModeDir:
 			// Asked afresh rather than of d, which may hold what the listing
@@ -383,6 +400,10 @@ func copyRoot(t *Tree, top, dst string, made *copyMade, stop func() os.Signal) e
 				mu.Lock()
 				defer mu.Unlock()
 				switch {
+				case only != nil && errors.Is(err, fs.ErrExist):
+					// Under only, the file is in the copy by another
+					// spelling the filesystem folds to this one, its
+					// copy made beside this one.
 				case err != nil:
 					failed = cmp.Or(failed, err)
 				case c.ok:
@@ -395,7 +416,16 @@ func copyRoot(t *Tree, top, dst string, made *copyMade, stop func() os.Signal) e
 			})
 		}
 		return nil
-	})
+	}
+	var err error
+	if only == nil {
+		err = fs.WalkDir(t.r.FS(), ".", walk)
+	}
+	for _, name := range only {
+		if err = copyListed(t, name, walk); err != nil {
+			break
+		}
+	}
 	// The directories' modes and times go on once every file is in them: a
 	// file copied after would change the time, and a mode without write
 	// permission would refuse it.
@@ -407,6 +437,31 @@ func copyRoot(t *Tree, top, dst string, made *copyMade, stop func() os.Signal) e
 		err = errors.Join(os.Chmod(dirs[i].path, dirs[i].mode), os.Chtimes(dirs[i].path, time.Time{}, dirs[i].mtime))
 	}
 	return err
+}
+
+// copyListed copies one name of an --isolated-tracked copy through walk, the
+// directories above it first. A directory is walked whole. What is not there
+// is left out, and so is the rest of a name that runs through a link, which
+// is copied as one, or through a file.
+func copyListed(t *Tree, name string, walk fs.WalkDirFunc) error {
+	parts := strings.Split(name, "/")
+	for i := 1; ; i++ {
+		at := strings.Join(parts[:i], "/")
+		fi, err := t.r.Lstat(filepath.FromSlash(at))
+		switch {
+		case err != nil:
+			return walk(at, nil, err)
+		case i == len(parts) && fi.IsDir():
+			return fs.WalkDir(t.r.FS(), at, walk)
+		}
+		// The copy itself is skipped, as the walk of the root skips it.
+		if err := walk(at, fs.FileInfoToDirEntry(fi), nil); err != nil || i == len(parts) || !fi.IsDir() {
+			if errors.Is(err, fs.SkipDir) {
+				return nil
+			}
+			return err
+		}
+	}
 }
 
 // skipGone is nil for an entry that went between being listed and being read,

@@ -173,6 +173,15 @@ FLAGS
                         real path, for writing too, so name what the command
                         reads. Refused when PATH is absolute, missing, or is,
                         holds or is in the tree.
+  --isolated-tracked    With --isolated: copy only what git lists in --root,
+                        what it tracks and what it does not ignore, with .git
+                        and every file a patch names, rather than all of it:
+                        for a tree whose ignored caches, build output and
+                        scratch files make the copy slow, since even a clone
+                        is a call per file. A directory git lists whole, a
+                        submodule or a nested repository, is copied whole.
+                        Refused when --root is not in a git work tree or git
+                        is not on PATH.
   --jobs N              With --try --each --isolated: make N copies of the
                         tree, no more than there are patches, and try each
                         patch in whichever is free, so N are tried at a time.

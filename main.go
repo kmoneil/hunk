@@ -274,6 +274,15 @@ FLAGS
                         real path, for writing too, so name what the command
                         reads. Refused when PATH is absolute, missing, or is,
                         holds or is in the tree.
+  --isolated-tracked    With --isolated: copy only what git lists in --root,
+                        what it tracks and what it does not ignore, with .git
+                        and every file a patch names, rather than all of it:
+                        for a tree whose ignored caches, build output and
+                        scratch files make the copy slow, since even a clone
+                        is a call per file. A directory git lists whole, a
+                        submodule or a nested repository, is copied whole.
+                        Refused when --root is not in a git work tree or git
+                        is not on PATH.
   --jobs N              With --try --each --isolated: make N copies of the
                         tree, no more than there are patches, and try each
                         patch in whichever is free, so N are tried at a time.
@@ -422,6 +431,7 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 		rounds       = fs.Int("rounds", 1, "")
 		runs         = fs.Int("runs", 1, "")
 		isolated     = fs.Bool("isolated", false, "")
+		tracked      = fs.Bool("isolated-tracked", false, "")
 		jobs         = fs.Int("jobs", 1, "")
 		inverseTo    = fs.String("inverse-to", "", "")
 		verifyFormat = fs.Bool("verify-may-format", false, "")
@@ -663,6 +673,9 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 	if len(links) > 0 && !*isolated {
 		return fail(exitUsage, errors.New("--isolated-link links a path beside the copy --isolated makes, and does nothing without --isolated"), "")
 	}
+	if *tracked && !*isolated {
+		return fail(exitUsage, errors.New("--isolated-tracked leaves out of the copy --isolated makes what git ignores, and does nothing without --isolated"), "")
+	}
 	// --jobs is a way of running --each in several copies of the tree at
 	// once (#207), so it needs the copies, and runs timed beside each other
 	// are no measurement.
@@ -801,6 +814,14 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 	if err != nil {
 		return fail(exitUsage, err, "")
 	}
+	// So is a tree --isolated-tracked cannot have git list (#214). listed is
+	// nil without the flag, which is the whole root.
+	var listed []string
+	if *tracked {
+		if listed, err = gitListed(tree); err != nil {
+			return fail(exitUsage, err, "")
+		}
+	}
 
 	// The run holds its tree from before it reads until it ends (#128): two
 	// --try runs at once over one file each took the other's batch for the
@@ -839,7 +860,7 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 		return runEach(eachConfig{
 			names: fs.Args(), command: *try, build: *build, marker: *marker, opt: opt, allowStrays: *allowStrays,
 			timeout: timeout, verifyLines: *verifyLines, everyTail: linesGiven, verifyFormat: *verifyFormat,
-			dryRun: *dryRun, asJSON: *asJSON, quiet: *quiet, isolated: *isolated, links: beside, letGo: unlock,
+			dryRun: *dryRun, asJSON: *asJSON, quiet: *quiet, isolated: *isolated, links: beside, listed: listed, letGo: unlock,
 			measure: *measure, rounds: *rounds, count: counter, rootArgs: rootArgs(*root, *allowOutside), runs: *runs,
 			jobs: *jobs,
 		}, tree, stdout, stderr, interrupted)
@@ -867,7 +888,11 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 		// nothing is copied for it. Then the copy, which the rest is in.
 		if res, err = NewTxn(tree, opt).Preview(p); err == nil {
 			notifyInterrupts(sigs)
-			copied, m, remove, copyErr := isolate(tree, beside, func() os.Signal { return pending(sigs) })
+			var only []string
+			if listed != nil {
+				only = copyListFor(tree, listed, p)
+			}
+			copied, m, remove, copyErr := isolate(tree, beside, only, func() os.Signal { return pending(sigs) })
 			var ci *copyInterrupted
 			if errors.As(copyErr, &ci) {
 				if interrupted != nil {
