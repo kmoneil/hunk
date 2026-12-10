@@ -1144,6 +1144,11 @@ memory, and whenever the temporary directory is on another volume from the
 tree, since a clone cannot cross volumes. In that last case, point `TMPDIR` at
 a directory on the tree's own volume.
 
+Even a clone is one call per file, so a tree of many small files is slower to
+copy than one of a few large ones, whatever it holds. hunk copies several
+files at a time, which on APFS takes a tree of 60,000 small files from about
+7.5 seconds to about 3.5.
+
 Once the copy is made, and before anything runs in it, a line on stderr says
 what it came to, so a run that is slow to start says why:
 
@@ -1226,8 +1231,9 @@ whatever order they end in: a patch's line prints once every line before it
 has, so the first slow patch holds the lines of the quicker ones after it. The
 summary's time is the run's, not the sum of the patches'. The exit, the
 counts, `--build`, `--runs`, `--count`, `--timeout` and `HUNK_PATCH` are what
-they are for one copy. There are never more copies than patches, each is made
-before anything runs, and each has its line; every one is removed at the end.
+they are for one copy. There are never more copies than patches. They are made
+at the same time, before anything runs, so each line's time is that copy's own
+and overlaps the others'; and they are removed at the same time at the end.
 
 Each copy builds for itself. The `--build` and the command run with no patch
 applied in every copy, all at the same time, before the first patch and again

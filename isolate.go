@@ -34,6 +34,12 @@ package main
 // way the run says, once the copy is made, how much it was, how much of it
 // was cloned, and how long it took.
 //
+// A clone is still a call per file, and a tree of many small files is slow to
+// copy however little it holds: 60,000 files took 7.5 s on APFS, one at a time
+// (#213). So the files are copied several at a time, the walk making each
+// directory before anything is copied into it, and every copy being made
+// shares the slots, which --jobs makes all at once.
+//
 // A command that reads a sibling of the tree by a relative path, ../lib, a
 // path dependency in build.zig.zon or a go.mod replace, finds nothing in the
 // copy, since its ".." is the temporary directory (#140). --isolated-link
@@ -45,6 +51,7 @@ package main
 // the patch.
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -53,9 +60,17 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
+
+// copySlots is how many files are copied at once, across every copy being
+// made (#213). On APFS one at a time cloned about 8,000 files a second, four
+// at a time 14,000 and eight 18,000, and more copies at once gave no more:
+// the filesystem's own limit. One pool for the run, so that --jobs N copies
+// made at once share eight rather than take eight each.
+var copySlots = make(chan struct{}, 8)
 
 // copyMade is what making the copy came to, for the line that says so (#132):
 // where it is, how many regular files and bytes, how many of those files were
@@ -266,7 +281,7 @@ func isolate(t *Tree, links []besideLink, stop func() os.Signal) (c *Tree, made 
 	if resolved, linkErr := filepath.EvalSymlinks(top); linkErr == nil {
 		top = resolved
 	}
-	remove = func() error { return removeCopy(top) }
+	remove = func() error { return removeTheCopy(top) }
 	dir, err := besideTheCopy(t, top, links)
 	made = copyMade{Dir: dir, Clones: clones}
 	if err == nil {
@@ -296,13 +311,29 @@ func isolate(t *Tree, links []besideLink, stop func() os.Signal) (c *Tree, made 
 // the tree to every user of the machine, where its own parents may not. Each
 // file copied is counted into made. top is the directory MkdirTemp made,
 // which is dst or holds it (#140).
+//
+// The walk makes the directories and the links, and hands each regular file
+// to a goroutine of its own once one of copySlots is free (#213). A file that
+// cannot be copied ends the walk at its next entry, and the copy waits for
+// every file under way before it says how it ended.
 func copyRoot(t *Tree, top, dst string, made *copyMade, stop func() os.Signal) error {
 	type dirTimes struct {
 		path  string
 		mode  fs.FileMode
 		mtime time.Time
 	}
-	var dirs []dirTimes
+	var (
+		dirs  []dirTimes
+		files sync.WaitGroup
+		// mu holds made and failed, the first error a file's copy had.
+		mu     sync.Mutex
+		failed error
+	)
+	failure := func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		return failed
+	}
 	// The copy itself, when the temporary directory is under the root: walked
 	// into, it would be copied into itself until the disk was full.
 	self := ""
@@ -315,6 +346,9 @@ func copyRoot(t *Tree, top, dst string, made *copyMade, stop func() os.Signal) e
 		}
 		if s := stop(); s != nil {
 			return &copyInterrupted{s}
+		}
+		if err := failure(); err != nil {
+			return err
 		}
 		if name == self {
 			return fs.SkipDir
@@ -342,10 +376,33 @@ func copyRoot(t *Tree, top, dst string, made *copyMade, stop func() os.Signal) e
 			}
 			return os.Symlink(intoCopy(t, dst, dest), to)
 		case 0:
-			return copyFile(t, filepath.FromSlash(name), to, made)
+			copySlots <- struct{}{}
+			files.Go(func() {
+				defer func() { <-copySlots }()
+				c, err := copyFile(t, filepath.FromSlash(name), to)
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case err != nil:
+					failed = cmp.Or(failed, err)
+				case c.ok:
+					made.Files++
+					made.Bytes += c.bytes
+					if c.cloned {
+						made.Cloned++
+					}
+				}
+			})
 		}
 		return nil
 	})
+	// The directories' modes and times go on once every file is in them: a
+	// file copied after would change the time, and a mode without write
+	// permission would refuse it.
+	files.Wait()
+	if err == nil {
+		err = failed
+	}
 	for i := len(dirs) - 1; i >= 0 && err == nil; i-- {
 		err = errors.Join(os.Chmod(dirs[i].path, dirs[i].mode), os.Chtimes(dirs[i].path, time.Time{}, dirs[i].mtime))
 	}
@@ -361,24 +418,33 @@ func skipGone(err error) error {
 	return err
 }
 
+// fileCopied is what copying one file came to, for the copy line: whether it
+// is in the copy, its size, and whether it is a clone. A file left out, as one
+// gone since the listing is, is the zero value.
+type fileCopied struct {
+	ok     bool
+	bytes  int64
+	cloned bool
+}
+
 // copyFile copies one regular file, its mode and modification time with it,
-// as a clone where it can be one, and counts it into made. It is opened as
+// as a clone where it can be one, and says what it came to. It is opened as
 // load opens a file, without waiting on a named pipe, and one that is no
 // longer a regular file by the time it is open is left out as a pipe in the
 // listing is.
-func copyFile(t *Tree, name, to string, made *copyMade) error {
+func copyFile(t *Tree, name, to string) (fileCopied, error) {
 	in, err := t.openRead(name)
 	if err != nil {
-		return skipGone(err)
+		return fileCopied{}, skipGone(err)
 	}
 	defer func() { _ = in.Close() }()
 	fi, err := in.Stat()
 	if err != nil || !fi.Mode().IsRegular() {
-		return err
+		return fileCopied{}, err
 	}
-	size, cloned := fi.Size(), cloneChecked(in, to, fi.Size())
-	if !cloned {
-		size, err = copyBytes(in, to)
+	c := fileCopied{bytes: fi.Size(), cloned: cloneChecked(in, to, fi.Size())}
+	if !c.cloned {
+		c.bytes, err = copyBytes(in, to)
 	}
 	if err == nil {
 		err = os.Chmod(to, fi.Mode()&keptMode)
@@ -386,14 +452,8 @@ func copyFile(t *Tree, name, to string, made *copyMade) error {
 	if err == nil {
 		err = os.Chtimes(to, time.Time{}, fi.ModTime())
 	}
-	if err == nil {
-		made.Files++
-		made.Bytes += size
-		if cloned {
-			made.Cloned++
-		}
-	}
-	return err
+	c.ok = err == nil
+	return c, err
 }
 
 // cloneChecked is whether to has been made a clone of in, which is size
@@ -444,6 +504,10 @@ func intoCopy(t *Tree, dst, dest string) string {
 	return dest
 }
 
+// removeTheCopy is removeCopy, a variable so that a test can see copies
+// removed at the same time (#213).
+var removeTheCopy = removeCopy
+
 // removeCopy removes the copy. A directory left without write permission,
 // as Go leaves its module cache, stops os.RemoveAll from emptying it, so on a
 // failure every directory is made writable and it is tried once more. A
@@ -466,7 +530,13 @@ func removeCopy(dir string) error {
 // cannot: the tree is not affected, and the exit is the run's, but a copy of
 // it is still on disk for somebody to delete.
 func removeOrWarn(remove func() error, stderr io.Writer) {
-	if err := remove(); err != nil {
+	warnNotRemoved(remove(), stderr)
+}
+
+// warnNotRemoved is the warning for a copy that could not all be removed, and
+// nothing for nil.
+func warnNotRemoved(err error, stderr io.Writer) {
+	if err != nil {
 		fmt.Fprintf(stderr, "warning: the copy of the tree --isolated made could not all be removed: %v\n", err)
 	}
 }
