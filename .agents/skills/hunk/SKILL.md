@@ -691,6 +691,17 @@ copy. A link reaches the real path for writing too, so name only what the
 command reads. Under `--each --isolated`, 5 rather than 4 means the copy could
 not be put back between patches, and the tree is untouched.
 
+**When the copy line counts far more files than the command reads**, add
+`--isolated-tracked` rather than making a lean copy by hand and giving it as
+`--root`. The copy then holds what `git ls-files` lists (tracked files, and
+untracked ones git does not ignore), with `.git` and every file a patch
+names, so ignored caches, build output and scratch directories are left out:
+`copied the tree, leaving out what git ignores, in 0.0s: 268 files`. Even a
+clone is a call per file, so a tree of 66,000 mostly ignored files took 14 s
+a copy without it. A build that needs something git ignores (a generated
+header, `node_modules`) will not find it in the copy, so leave the flag off
+for that tree. `--root` outside a git work tree is refused at exit 1.
+
 **When the set is long and the suite slow, add `--jobs N` to `--isolated`**,
 rather than dealing the patches into N files and starting a run in each of N
 copies you made. `hunk --try CMD --build BUILD --isolated --jobs 4 --each

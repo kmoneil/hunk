@@ -1162,6 +1162,33 @@ Elsewhere it leaves the count out, since a clone the kernel makes through
 `--json` carries the same as `copy`: its `path`, `files`, `bytes` and
 `seconds`, and on macOS `cloned`.
 
+#### Leaving out what git ignores: `--isolated-tracked`
+
+In a tree that is mostly files git ignores (a reference corpus, build output,
+scratch directories, caches), nearly all of the copy's time goes to files the
+command never reads: one of 66,511 files, of which git listed 268, took 14
+seconds a copy. `--isolated-tracked` copies only what
+`git ls-files --cached --others --exclude-standard` lists in `--root`, that
+is, the files git tracks and the untracked ones it does not ignore. With them
+come `.git`, so a build that asks git for a version still can, and every file
+a patch names, wherever git puts it, since the patch was matched against the
+tree and has to find its file in the copy. A directory git lists whole, such
+as a submodule or a repository nested in the tree, is copied whole. Empty
+directories are not copied, since git does not list them, and neither is
+anything else the build needs that git ignores, so leave the flag off for a
+tree whose build reads a generated file or `node_modules`.
+
+```
+copied the tree, leaving out what git ignores, in 0.0s: 268 files, 13.9 MB, all cloned, in /tmp/hunk-isolated-1840313802
+```
+
+`--json`'s `copy` has `"tracked": true`. The flag needs `--isolated`, and a
+`--root` that is not in a git work tree, or a machine with no `git` on its
+`PATH`, is refused at exit 1 before anything is read. It is the only time
+hunk runs git, and it runs it without the variables (`GIT_DIR`,
+`GIT_INDEX_FILE`, and the others git counts as local) that a git hook passes
+on, so the listing is of `--root` even when hunk runs from inside a hook.
+
 #### What is outside the copy: `--isolated-link`
 
 The copy's `..` is the temporary directory, not the tree's parent. So a

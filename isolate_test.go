@@ -918,7 +918,7 @@ func TestTheCopyIsTheTree(t *testing.T) {
 	tree, err := OpenTree(given, false)
 	must(t, err)
 	t.Cleanup(func() { _ = tree.Close() })
-	c, made, remove, err := isolate(tree, nil, func() os.Signal { return nil })
+	c, made, remove, err := isolate(tree, nil, nil, func() os.Signal { return nil })
 	must(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 	dst := c.Root()
@@ -1077,7 +1077,7 @@ func TestWhatEndsACopy(t *testing.T) {
 			must(t, err)
 			t.Cleanup(func() { _ = tree.Close() })
 			asked := 0
-			cp, _, remove, err := isolate(tree, nil, func() os.Signal {
+			cp, _, remove, err := isolate(tree, nil, nil, func() os.Signal {
 				if asked++; asked == c.n && c.before != nil {
 					return c.before(t, theCopy(t, tmp), root)
 				}
@@ -1140,7 +1140,7 @@ func TestACopyIsNotCopiedIntoItself(t *testing.T) {
 	tree, err := OpenTree(root, false)
 	must(t, err)
 	t.Cleanup(func() { _ = tree.Close() })
-	c, _, remove, err := isolate(tree, nil, func() os.Signal { return nil })
+	c, _, remove, err := isolate(tree, nil, nil, func() os.Signal { return nil })
 	must(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 	var got []string
@@ -1169,7 +1169,7 @@ func TestACopyAnswersForItsTree(t *testing.T) {
 	tree, err := OpenTree(given, false)
 	must(t, err)
 	t.Cleanup(func() { _ = tree.Close() })
-	c, _, remove, err := isolate(tree, nil, func() os.Signal { return nil })
+	c, _, remove, err := isolate(tree, nil, nil, func() os.Signal { return nil })
 	must(t, err)
 	t.Cleanup(func() { _ = c.Close(); _ = remove() })
 
@@ -1281,6 +1281,8 @@ func TestTheCopyLineReads(t *testing.T) {
 		{Dir: dir, Files: 1, Bytes: 4, Cloned: 1, Clones: true, Seconds: 0.01},
 		{Dir: dir, Clones: true},
 		{Dir: "/tmp/odd\nname/hunk-isolated-1", Files: 2, Bytes: 1500, Cloned: 2, Clones: true, Seconds: 0.2},
+		{Dir: dir, Files: 268, Bytes: 13_912_345, Cloned: 268, Clones: true, Seconds: 0.04, Tracked: true},
+		{Dir: dir, Files: 268, Bytes: 13_912_345, Seconds: 0.04, Tracked: true},
 	} {
 		writeCopied(&w, m)
 	}
@@ -1397,7 +1399,7 @@ func TestACloneIsTakenOnlyWhenItIsTheFile(t *testing.T) {
 			tree, err := OpenTree(root, false)
 			must(t, err)
 			t.Cleanup(func() { _ = tree.Close() })
-			cp, made, remove, err := isolate(tree, nil, func() os.Signal { return nil })
+			cp, made, remove, err := isolate(tree, nil, nil, func() os.Signal { return nil })
 			if c.err {
 				// The error is the open's: "file exists" on Unix, "is a
 				// directory" on Windows.
@@ -1436,6 +1438,7 @@ func TestTheCopyInJSON(t *testing.T) {
 		{&copyMade{Dir: "/t/c", Files: 2, Bytes: 9, Seconds: 0.5}, `{"path":"/t/c","files":2,"bytes":9,"seconds":0.5}`},
 		{&copyMade{Dir: "/t/c", Files: 2, Bytes: 9, Clones: true, Seconds: 0.5}, `{"path":"/t/c","files":2,"bytes":9,"cloned":0,"seconds":0.5}`},
 		{&copyMade{Dir: "/t/c", Files: 2, Bytes: 9, Cloned: 2, Clones: true, Seconds: 0.5}, `{"path":"/t/c","files":2,"bytes":9,"cloned":2,"seconds":0.5}`},
+		{&copyMade{Dir: "/t/c", Files: 2, Bytes: 9, Seconds: 0.5, Tracked: true}, `{"path":"/t/c","files":2,"bytes":9,"seconds":0.5,"tracked":true}`},
 	} {
 		b, err := json.Marshal(jsonCopyOf(c.m))
 		if must(t, err); string(b) != c.want {
@@ -1455,7 +1458,7 @@ func TestAWriteToTheCopyLeavesTheTreeAlone(t *testing.T) {
 	tree, err := OpenTree(root, false)
 	must(t, err)
 	t.Cleanup(func() { _ = tree.Close() })
-	cp, made, remove, err := isolate(tree, nil, func() os.Signal { return nil })
+	cp, made, remove, err := isolate(tree, nil, nil, func() os.Signal { return nil })
 	must(t, err)
 	t.Cleanup(func() { _ = closeAndRemove(cp, remove) })
 	if want := map[bool]int{true: 1, false: 0}[clones]; made.Cloned != want {

@@ -81,7 +81,7 @@ func copiesFor(cfg eachConfig, tree *Tree, n int, sigs chan os.Signal, stderr io
 	stop := func() os.Signal { return pending(sigs) }
 	var wg sync.WaitGroup
 	for i := range n {
-		wg.Go(func() { copies[i], made[i], removes[i], errs[i] = isolate(tree, cfg.links, stop) })
+		wg.Go(func() { copies[i], made[i], removes[i], errs[i] = isolate(tree, cfg.links, cfg.only, stop) })
 	}
 	wg.Wait()
 	clean = func() { removeCopies(copies, removes, stderr) }

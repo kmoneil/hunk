@@ -94,7 +94,7 @@ func TestACopysFilesAreCopiedTogether(t *testing.T) {
 	root := cliTree(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
 	tmp := scratchTemp(t)
 	m := cloneMeeting(t, func(to string) string { return to })
-	c, made, remove, err := isolate(openTree(t, root), nil, noStop)
+	c, made, remove, err := isolate(openTree(t, root), nil, nil, noStop)
 	must(t, err)
 	if !m.didMeet() {
 		t.Error("the two files were copied one after the other")
@@ -123,7 +123,7 @@ func TestEveryFileOfACopyIsCountedOnce(t *testing.T) {
 	}
 	root := cliTree(t, files)
 	tmp := scratchTemp(t)
-	c, made, remove, err := isolate(openTree(t, root), nil, noStop)
+	c, made, remove, err := isolate(openTree(t, root), nil, nil, noStop)
 	must(t, err)
 	if made.Files != 300 || made.Bytes != size || clones && made.Cloned != 300 {
 		t.Errorf("made %+v, want 300 files of %d bytes, every one cloned where hunk clones", made, size)
@@ -155,7 +155,7 @@ func TestADirectoryIsFinishedAfterItsFiles(t *testing.T) {
 		return orig(in, to)
 	}
 	t.Cleanup(func() { cloneFile = orig })
-	c, _, remove, err := isolate(openTree(t, root), nil, noStop)
+	c, _, remove, err := isolate(openTree(t, root), nil, nil, noStop)
 	must(t, err)
 	fi, err := os.Stat(filepath.Join(c.Root(), "ro"))
 	must(t, err)
@@ -189,7 +189,7 @@ func TestAFileThatCannotBeCopiedEndsTheWalk(t *testing.T) {
 	// Asked about each entry, the root first; from the third on, a pause
 	// that gives a.txt's copy the time to fail.
 	asked := 0
-	_, _, _, err := isolate(openTree(t, root), nil, func() os.Signal {
+	_, _, _, err := isolate(openTree(t, root), nil, nil, func() os.Signal {
 		if asked++; asked > 2 {
 			time.Sleep(10 * time.Millisecond)
 		}

@@ -112,6 +112,10 @@ type eachConfig struct {
 	isolated     bool // --isolated: every patch is tried in a copy of the tree (#130)
 	// links is what --isolated-link names, checked, to link beside the copy (#140).
 	links []besideLink
+	// listed is what git listed under --isolated-tracked (#214), nil without
+	// it, and only what the copies hold: that, .git, and every path the
+	// patches name.
+	listed, only []string
 	// letGo lets the tree's lock go, once an --isolated run has its copy.
 	letGo func()
 	// inCopy is set once the copy is made: the run from there is in it.
@@ -468,6 +472,13 @@ func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io
 		// is put back regardless, as under --verify-may-format, and the next
 		// patch is tried against the copy as it was made. Under --jobs there
 		// are as many copies as jobs, and no more than there are patches.
+		if cfg.listed != nil {
+			var ps []*Patch
+			for _, ep := range patches {
+				ps = append(ps, ep.p)
+			}
+			cfg.only = copyListFor(tree, cfg.listed, ps...)
+		}
 		copies, made, clean, err := copiesFor(cfg, tree, max(1, min(cfg.jobs, len(patches))), sigs, stderr)
 		defer clean()
 		var ci *copyInterrupted

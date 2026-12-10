@@ -627,7 +627,7 @@ func TestANestedCopyIsNotCopiedIntoItself(t *testing.T) {
 	t.Cleanup(func() { _ = tree.Close() })
 	links, err := planLinks(tree, []string{"../lib"})
 	must(t, err)
-	c, made, remove, err := isolate(tree, links, func() os.Signal { return nil })
+	c, made, remove, err := isolate(tree, links, nil, func() os.Signal { return nil })
 	must(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 	var got []string
