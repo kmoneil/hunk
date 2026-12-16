@@ -957,8 +957,10 @@ func jsonCopyOf(m *copyMade) *jsonCopy {
 // hunk, its patch line, its file, the line the slip leaves, and the
 // sentence. A hunk that changed nothing, "no_change": the same, with its old
 // text's first line (#118). Patch names the patch file under --each alone,
-// as a failure's does. Kind came in on 2026-10-23 with the slips; a warning
-// from before then is a stray.
+// as a failure's does. A run of --each that caught a patch with nothing to
+// say it compiled, "no_build" (t163): the sentence alone, about the run and
+// not a line, so its patch_line is 0 and its path and text empty. Kind came
+// in on 2026-10-23 with the slips; a warning from before then is a stray.
 type jsonWarning struct {
 	Kind      string `json:"kind"`
 	Patch     string `json:"patch,omitempty"`

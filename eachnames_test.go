@@ -92,7 +92,7 @@ func TestEachSaysTheSharedDirectoryOnce(t *testing.T) {
 		code, out, errOut := runCLI(t, root, []string{"--try", fmt.Sprintf(`echo "$HUNK_PATCH" >> '%s'; grep -qx ok f.txt`, log), "--each", set}, "")
 		want := "patches in " + dir + string(filepath.Separator) + "\n" +
 			"tried breaks.hunk:one  the command exited 1 (0.0s)\n" +
-			"tried breaks.hunk:two  the command exited 1 (0.0s)\n"
+			"tried breaks.hunk:two  the command exited 1 (0.0s)\n" + noBuildBlock
 		if code != exitOK || reTenths.ReplaceAllString(errOut, "(0.0s)") != want || !strings.HasPrefix(out, "tried 2 patches and put back") {
 			t.Errorf("exit %d\nstderr %q\nwant   %q\nstdout %q", code, errOut, want, out)
 		}

@@ -5,4 +5,5 @@ tried p2.hunk  the command exited 0 (0.0s)
 $ grep -q "^two$" notes.txt
 tried 2 patches and put back every file; 1 exited nonzero, 1 exited 0 (0.0s)
 
+warning: without --build, a patch that does not compile is counted as caught, since the command exits nonzero for it as for a failing test; --build CMD tells the two apart, and --count RE counts the lines a failing test prints
 warning: $DIR/p1.hunk line 6 is "HUHUNK", which looks like a mistyped heredoc delimiter; it is payload for notes.txt, so if it was meant to end the heredoc, take it out of the patch

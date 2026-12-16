@@ -327,7 +327,8 @@ func TestANoChangeUnderEach(t *testing.T) {
 	if code != exitOK {
 		t.Fatalf("exit %d: %s%s", code, out, errOut)
 	}
-	if got := slipWarningsIn(errOut); len(got) != 1 || got[0] != want {
+	// The run's warning that nothing was built comes first (t163).
+	if got := slipWarningsIn(errOut); len(got) != 2 || got[0] != noBuildWarning || got[1] != want {
 		t.Errorf("warnings\n got %q\nwant %q", got, want)
 	}
 
@@ -337,8 +338,8 @@ func TestANoChangeUnderEach(t *testing.T) {
 	}
 	var r slipJSON
 	must(t, json.Unmarshal([]byte(out), &r))
-	if len(r.Warnings) != 1 || r.Warnings[0].Kind != "no_change" || r.Warnings[0].Patch == nil ||
-		*r.Warnings[0].Patch != p || r.Warnings[0].Message != want {
+	if len(r.Warnings) != 2 || r.Warnings[0].Kind != "no_build" || r.Warnings[1].Kind != "no_change" || r.Warnings[1].Patch == nil ||
+		*r.Warnings[1].Patch != p || r.Warnings[1].Message != want {
 		t.Errorf("warnings: %s", out)
 	}
 }

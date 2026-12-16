@@ -15,3 +15,5 @@ $ case "$HUNK_PATCH:$HUNK_ROUND" in *:cached:[2-9]) exit 0;; esac; grep -qx ok f
 $ case "$HUNK_PATCH:$HUNK_ROUND" in *:cached:[2-9]) exit 0;; esac; grep -qx ok f.txt
 (run 2 of 2)
 tried 3 patches and put back every file; 1 exited nonzero in each of 2 runs, 1 exited nonzero in only some runs, 1 exited 0 in each of 2 runs (0.0s)
+
+warning: without --build, a patch that does not compile is counted as caught, since the command exits nonzero for it as for a failing test; --build CMD tells the two apart, and --count RE counts the lines a failing test prints
