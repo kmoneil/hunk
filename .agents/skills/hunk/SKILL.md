@@ -90,6 +90,14 @@ Every byte between two `@@` lines is payload. **No escaping, ever**: no JSON
 strings, no shell quoting of the text, no backslash-n. Paste the source as it
 is.
 
+One escape can be changed before hunk sees it. Some agent harnesses decode a
+`\uXXXX` in a tool call's input, a quoted heredoc's included, so a payload
+written with `\u003c` reaches the file as `<`, and nothing in hunk's report
+says so, since hunk wrote what it was given. Where the file has to hold the
+escape itself (a test against `json.Marshal`, a JSON fixture), check its bytes
+with `xxd` after the edit, and make the backslash from its octal byte, which
+is not decoded: `printf '\134u003c'`.
+
 Two kinds of line are the exception, and both are in text you can see before
 you send it:
 
