@@ -18,5 +18,6 @@
         ]
       }
     }
-  ]
+  ],
+  "kept_patch": "$TMPDIR/hunk-patch-N.hunk"
 }

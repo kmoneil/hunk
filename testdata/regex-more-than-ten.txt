@@ -26,3 +26,5 @@ hunk 1  a.txt  (patch line 2)
   and 2 more
 
   change the pattern, or say "@@ re x12"
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

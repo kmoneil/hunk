@@ -17,5 +17,6 @@
         "shifted_by_hunks": 1
       }
     }
-  ]
+  ],
+  "kept_patch": "$TMPDIR/hunk-patch-N.hunk"
 }

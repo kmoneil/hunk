@@ -242,7 +242,9 @@ EXIT CODES
 
 Exit 2 is the one to expect routinely and act on without alarm: fix the patch
 and resend. The report prints the bytes that are actually in the file, so the
-fix is usually a paste rather than a re-read.
+fix is usually a paste rather than a re-read. A patch read from stdin is kept
+in a new file in the temporary directory, named on the report's last line, to
+change and resend with -f.
 
 Under --try the exit is the command's own status, 124 for a --timeout. Under
 --try --each it is the run's, and a command's status never passes through: 0

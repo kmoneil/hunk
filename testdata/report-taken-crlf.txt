@@ -7,3 +7,5 @@ hunk 2  f.txt  (patch line 6)
   hunk 1's old and new end on that line ending's carriage return, and the batch leaves the file's line ending LF where it was CRLF, so the batch's inverse would write the line break back as a newline alone, and the carriage return hunk 1's inverse looks for would be gone; write this hunk and hunk 1 as one, or pass --eol strict to edit the bytes as they are
   line numbers count against the file as the hunk before this one would have left it,
   not as it is on disk: nothing was written.
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

@@ -1,5 +1,6 @@
 {
   "ok": false,
   "exit": 2,
-  "error": "a<U+0000>b.txt: the path contains a NUL byte, which no filesystem accepts; the root is /the/root"
+  "error": "a<U+0000>b.txt: the path contains a NUL byte, which no filesystem accepts; the root is /the/root",
+  "kept_patch": "$TMPDIR/hunk-patch-N.hunk"
 }

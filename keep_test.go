@@ -1,9 +1,10 @@
 package main
 
 // A patch from stdin that --verify applied and rolled back is kept in a file in
-// the temporary directory, and the report's last line names it (#195). The
-// rows here are each outcome that keeps one, each that does not, and each way
-// keeping can fail. runCLI checks every kept file the rest of the suite makes.
+// the temporary directory, and the report's last line names it (#195), and so
+// is one refused at exit 2 (#212). The rows here are each outcome that keeps
+// one, each that does not, and each way keeping can fail. runCLI checks every
+// kept file the rest of the suite makes.
 
 import (
 	"bytes"
@@ -28,6 +29,9 @@ var (
 
 // keptPlaceholder stands for a kept patch's path in what runCLI returns.
 const keptPlaceholder = "$TMPDIR/hunk-patch-N.hunk"
+
+// keepMiss is a patch whose one hunk is not in a.txt: exit 2.
+const keepMiss = "@@ file a.txt\n@@ old\nnot there\n@@ new\nX\n"
 
 // hideKept checks every patch a report says it kept, and puts keptPlaceholder
 // where its name was, which is random, so that a golden or a comparison of two
@@ -99,9 +103,10 @@ func setTempDir(t *testing.T, dir string) {
 	}
 }
 
-// Every outcome that keeps the patch: --verify applied it, and it did not stay.
-// The line is the report's last, under --quiet too, and --json carries the path
-// with nothing said on stderr.
+// Every outcome that keeps the patch: --verify applied it, and it did not stay;
+// or it was refused at exit 2, whatever was to follow (#212). The line is the
+// report's last, under --quiet too, and --json carries the path with nothing
+// said on stderr.
 func TestAPatchFromStdinIsKept(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -141,6 +146,19 @@ func TestAPatchFromStdinIsKept(t *testing.T) {
 			patch: "@@ file a.txt\n@@ old\none\n@@ new\nO\xffN\x01E\n", exit: exitVerifyFailed,
 		},
 		{name: "--json", args: []string{"--json", "--verify", "false"}, patch: vPatch, exit: exitVerifyFailed, json: true},
+		{name: "a hunk that did not match", patch: keepMiss, exit: exitNoMatch},
+		{
+			name:  "one hunk of two that did not match, the issue's",
+			patch: "@@ file a.txt\n@@ old\none\n@@ new\nONE\n@@ old\nc\n@@ new\nC\n", exit: exitNoMatch,
+		},
+		{name: "a path refused, which is exit 2 too", patch: "@@ file ../out.txt\n@@ old\none\n@@ new\nx\n", exit: exitNoMatch},
+		{name: "a refusal under --verify", args: []string{"--verify", "true"}, patch: keepMiss, exit: exitNoMatch},
+		{name: "a refusal under --dry-run", args: []string{"--dry-run"}, patch: keepMiss, exit: exitNoMatch},
+		{name: "a refusal under --try", args: []string{"--try", "true"}, patch: keepMiss, exit: exitNoMatch},
+		{name: "a refusal under --isolated --try", args: []string{"--isolated", "--try", "true"}, patch: keepMiss, exit: exitNoMatch},
+		{name: "a refusal under --quiet", args: []string{"--quiet"}, patch: keepMiss, exit: exitNoMatch},
+		{name: "a refusal, -f -", args: []string{"-f", "-"}, patch: keepMiss, exit: exitNoMatch},
+		{name: "a refusal in --json", args: []string{"--json"}, patch: keepMiss, exit: exitNoMatch, json: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := cliTree(t, map[string]string{"a.txt": "one\n"})
@@ -200,10 +218,10 @@ func TestASignalDuringTheVerifyKeepsThePatch(t *testing.T) {
 }
 
 // Every outcome that keeps nothing, in a temporary directory of its own that
-// has to stay empty: a batch that stays or was never applied, a patch that is
-// a file already, and --try, whose batch is meant to go.
+// has to stay empty: a batch that stays, or was never applied and not refused
+// at exit 2; a patch that is a file already; and --try, whose batch is meant
+// to go.
 func TestNothingIsKept(t *testing.T) {
-	const miss = "@@ file a.txt\n@@ old\nnot there\n@@ new\nX\n"
 	for _, c := range []struct {
 		name     string
 		args     []string
@@ -211,6 +229,7 @@ func TestNothingIsKept(t *testing.T) {
 		fromFile bool // the patch is given with -f FILE, not on stdin
 		exit     int
 		perms    bool // rests on a chmod that refuses a write
+		locked   bool // another run holds the tree
 	}{
 		{name: "a verify that passes", args: []string{"--verify", "true"}, patch: vPatch, exit: exitOK},
 		{name: "no verify", patch: vPatch, exit: exitOK},
@@ -219,8 +238,10 @@ func TestNothingIsKept(t *testing.T) {
 		{name: "a --try that fails", args: []string{"--try", "false"}, patch: vPatch, exit: 1},
 		{name: "a --try that passes", args: []string{"--try", "true"}, patch: vPatch, exit: exitOK},
 		{name: "--dry-run", args: []string{"--dry-run", "--verify", "false"}, patch: vPatch, exit: exitOK},
-		{name: "a hunk that did not match", args: []string{"--verify", "false"}, patch: miss, exit: exitNoMatch},
+		{name: "a refusal of a patch from a file", patch: keepMiss, fromFile: true, exit: exitNoMatch},
+		{name: "a refusal of a file under --dry-run", args: []string{"--dry-run"}, patch: keepMiss, fromFile: true, exit: exitNoMatch},
 		{name: "a patch that does not parse", args: []string{"--verify", "false"}, patch: "not a patch\n", exit: exitUsage},
+		{name: "another run holds the tree, exit 6", patch: vPatch, exit: exitChanged, locked: true},
 		{
 			name: "a commit that fails", args: []string{"--verify", "false"},
 			patch: "@@ file d/b.txt\n@@ old\ntwo\n@@ new\nTWO\n", exit: exitIO, perms: true,
@@ -234,6 +255,13 @@ func TestNothingIsKept(t *testing.T) {
 			if c.perms {
 				must(t, os.Chmod(filepath.Join(root, "d"), 0o555))
 				t.Cleanup(func() { _ = os.Chmod(filepath.Join(root, "d"), 0o755) })
+			}
+			if c.locked {
+				// Windows takes no tree lock (#128), so another run there is
+				// not refused.
+				needsTreeLock(t)
+				_, err := lockAt(t, root, true)
+				must(t, err)
 			}
 			args, stdin := c.args, c.patch
 			if c.fromFile {
@@ -282,6 +310,29 @@ func TestAPatchThatCannotBeKept(t *testing.T) {
 
 		code, out, errOut = keepCLI(t, root, []string{"--json", "--verify", "false"}, vPatch)
 		if code != exitVerifyFailed || strings.Contains(out, "kept_patch") {
+			t.Errorf("exit %d, stdout %s", code, out)
+		}
+		if want := "hunk: the patch could not be kept in " + missing + ": "; !strings.HasPrefix(errOut, want) ||
+			strings.Count(errOut, "\n") != 1 {
+			t.Errorf("stderr = %q, want one line starting %q", errOut, want)
+		}
+	})
+
+	// A refusal is exit 2 whether its patch could be kept or not (#212).
+	t.Run("no temporary directory, at exit 2", func(t *testing.T) {
+		root := cliTree(t, map[string]string{"a.txt": "one\n"})
+		missing := filepath.Join(t.TempDir(), "missing")
+		setTempDir(t, missing)
+		code, out, errOut := keepCLI(t, root, nil, keepMiss)
+		if code != exitNoMatch || out != "" {
+			t.Fatalf("exit %d, stdout %q", code, out)
+		}
+		at := strings.LastIndex(errOut, "\n\nthe patch could not be kept in "+missing+": ")
+		if at < 0 || !strings.Contains(errOut[:at], "no anchor found") || strings.Count(errOut[at+2:], "\n") != 1 {
+			t.Errorf("want the line after the refusal, and last:\n%s", errOut)
+		}
+		code, out, errOut = keepCLI(t, root, []string{"--json"}, keepMiss)
+		if code != exitNoMatch || strings.Contains(out, "kept_patch") || !strings.Contains(out, `"exit": 2`) {
 			t.Errorf("exit %d, stdout %s", code, out)
 		}
 		if want := "hunk: the patch could not be kept in " + missing + ": "; !strings.HasPrefix(errOut, want) ||
@@ -369,6 +420,51 @@ func TestAKeptPatchTakesTheHunkItMissed(t *testing.T) {
 	if got := readFile(t, root, "lib.txt") + readFile(t, root, "caller.txt"); got != "func area(w, h int) int\nx := area(3, 4)\n" {
 		t.Errorf("the tree is %q", got)
 	}
+}
+
+// #212's case, end to end: a batch is refused because the tree is not yet
+// what it was written against, the tree is put right by something outside the
+// patch, and the kept patch then applies as it is, nothing typed twice. And a
+// hunk that was itself wrong is changed in the kept file and sent with -f.
+func TestARefusedPatchIsKeptToSendAgain(t *testing.T) {
+	root := cliTree(t, map[string]string{"a.txt": "alpha\nbeta\n", "b.txt": "gamma\n"})
+	batch := "@@ file a.txt\n@@ old\nalpha\n@@ new\nALPHA\n" +
+		"@@ file b.txt\n@@ old\ndelta\n@@ new\nDELTA\n"
+	before := snapshot(t, root)
+	code, _, errOut := keepCLI(t, root, nil, batch)
+	if code != exitNoMatch {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	assertUnchanged(t, root, before)
+	m := keptLine.FindStringSubmatch(errOut)
+	if m == nil {
+		t.Fatalf("nothing kept:\n%s", errOut)
+	}
+	checkKept(t, m[1], batch)
+
+	t.Run("the tree put right, the same file applies", func(t *testing.T) {
+		tree := cliTree(t, map[string]string{"a.txt": "alpha\nbeta\n", "b.txt": "delta\n"})
+		code, out, errOut := keepCLI(t, tree, []string{"-f", m[1]}, "")
+		if code != exitOK {
+			t.Fatalf("exit %d: %s%s", code, out, errOut)
+		}
+		if got := readFile(t, tree, "a.txt") + readFile(t, tree, "b.txt"); got != "ALPHA\nbeta\nDELTA\n" {
+			t.Errorf("the tree is %q", got)
+		}
+	})
+	t.Run("one line of it changed, it applies", func(t *testing.T) {
+		kept, err := os.ReadFile(m[1])
+		must(t, err)
+		fixed := strings.Replace(string(kept), "delta\n@@ new\nDELTA\n", "gamma\n@@ new\nGAMMA\n", 1)
+		must(t, os.WriteFile(m[1], []byte(fixed), 0o600))
+		code, out, errOut := keepCLI(t, root, []string{"-f", m[1]}, "")
+		if code != exitOK || strings.Contains(out+errOut, "kept") {
+			t.Fatalf("exit %d: %s%s", code, out, errOut)
+		}
+		if got := readFile(t, root, "a.txt") + readFile(t, root, "b.txt"); got != "ALPHA\nbeta\nGAMMA\n" {
+			t.Errorf("the tree is %q", got)
+		}
+	})
 }
 
 // FuzzKeepPatch: whatever came on stdin, keepPatch keeps exactly it, or says

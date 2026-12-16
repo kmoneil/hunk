@@ -4,3 +4,5 @@ hunk 1  a.txt  (patch line 2)
   expected 1 match, found 0
 
   the pattern matches nowhere in the file
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

@@ -5,3 +5,5 @@ hunk 1  a.txt  (patch line 2)
   at lines 4
 
   the file has mixed line endings, and under --eol auto a line break in the pattern matches only its dominant one, so these matches were missed; write the line break as \r?\n, which matches either
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

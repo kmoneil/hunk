@@ -7,3 +7,5 @@ hunk 2  f.txt  (patch line 7)
   add surrounding context to old, or say "@@ old x2"
   line numbers count against the file as the hunk before this one would have left it,
   not as it is on disk: nothing was written.
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

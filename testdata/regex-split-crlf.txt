@@ -5,3 +5,5 @@ hunk 1  a.txt  (patch line 2)
   at line 1
 
   a match begins on the newline of a CRLF, or ends on its carriage return, and its replacement does not, which would part them; "." matches a carriage return, so end the pattern before it, with [^\r\n]* rather than .*, or pass --eol strict to edit the bytes as they are
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

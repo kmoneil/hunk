@@ -286,7 +286,9 @@ func TestIsolatedIsRefusedWhereItWouldNotHold(t *testing.T) {
 
 // The preflight is the tree's own: a patch that would not apply is refused in
 // the same bytes with --isolated as without, before any copy is attempted. The
-// temporary directory does not exist, so a copy tried first would be exit 5.
+// temporary directory does not exist, so a copy tried first would be exit 5;
+// for both runs, since a refused patch from stdin is kept there, or said not
+// to be (#212).
 func TestAnIsolatedRunIsRefusedAsTheTreeWouldBe(t *testing.T) {
 	const miss = "@@ file a.txt\n@@ old\nnot there\n@@ new\nx\n"
 	dir := t.TempDir()
@@ -303,8 +305,8 @@ func TestAnIsolatedRunIsRefusedAsTheTreeWouldBe(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := cliTree(t, map[string]string{"a.txt": "one\n"})
-			plain, plainOut, plainErr := runCLI(t, root, c.args, c.patch)
 			noTemp(t, root)
+			plain, plainOut, plainErr := runCLI(t, root, c.args, c.patch)
 			args := append([]string{"--isolated"}, c.args...)
 			code, out, errOut := runCLI(t, root, args, c.patch)
 			if code != exitNoMatch || code != plain || out != plainOut || errOut != plainErr {

@@ -18,5 +18,6 @@
       "patch_line": 7,
       "refusal": "it is a named pipe, not a file; the root is /the/root"
     }
-  ]
+  ],
+  "kept_patch": "$TMPDIR/hunk-patch-N.hunk"
 }

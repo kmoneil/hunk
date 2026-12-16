@@ -19,5 +19,6 @@
         "also_same": 1
       }
     }
-  ]
+  ],
+  "kept_patch": "$TMPDIR/hunk-patch-N.hunk"
 }

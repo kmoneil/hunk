@@ -16,5 +16,6 @@
         "detail": "on line 2 your old has none; the file's ends in a space"
       }
     }
-  ]
+  ],
+  "kept_patch": "$TMPDIR/hunk-patch-N.hunk"
 }

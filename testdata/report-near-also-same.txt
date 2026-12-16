@@ -9,3 +9,5 @@ hunk 1  f.txt  (patch line 2)
       4 | gamma
   on line 2 your old has none; the file's ends in a space
   also nearly there at line 6; the span above is line 2's, and it has the same bytes, so pasted alone it matches more than once: add context
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f
