@@ -833,7 +833,8 @@ not its whole output.
 To count what caught each break, give `--count RE`, a Go regular expression.
 Each patch's line says how many lines of its command's output match it, read
 from the whole output and not the `--verify-lines` tail, so a pattern for a
-failing test says how many tests the break failed:
+failing test says how many tests the break failed, and the lines themselves
+follow it, so it says which:
 
 ```sh
 hunk --try 'go test ./...' --build 'go vet ./...' --count '^ *--- FAIL' --each breaks.hunk
@@ -841,9 +842,15 @@ hunk --try 'go test ./...' --build 'go vet ./...' --count '^ *--- FAIL' --each b
 
 ```
 tried breaks.hunk:m01-off-by-one  the command exited 1 (4.2s), 3 lines matched
+  --- FAIL: TestSplit (0.00s)
+      --- FAIL: TestSplit/empty (0.00s)
+      --- FAIL: TestSplit/one (0.00s)
 tried breaks.hunk:m02-nil-map     the command exited 2 (0.9s), 0 lines matched
 tried 2 patches and put back every file; every command exited nonzero, 1 with no line matched (5.1s)
 ```
+
+The first 10 lines it matched are shown, then `(and 12 more)`; under `--runs`,
+each run's under its number.
 
 A break whose command exited nonzero with no line matched was stopped by
 something other than what the pattern names, a panic or a harness that gave
@@ -854,7 +861,8 @@ what it printed before the timeout; a `--build`'s output never is, and nor is
 a run a signal ended. Under `--measure` every run is counted, `base` included.
 In `--json`, `each.count` is the pattern, and every run of the command has
 `matched`, the runs on the tree as it is (`try_baseline`,
-`try_baseline_after`) too. An empty pattern, one Go's regexp does not read,
+`try_baseline_after`) too, and `matched_lines`, the first 10 of those lines,
+where there were any. An empty pattern, one Go's regexp does not read,
 `--count` given twice, and `--count` without `--each` are refused, exit 1,
 nothing run.
 

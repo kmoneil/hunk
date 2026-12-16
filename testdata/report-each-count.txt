@@ -1,4 +1,15 @@
-tried breaks.hunk:m01-off-by-one  the command exited 1 (4.2s), 3 lines matched
+tried breaks.hunk:m01-off-by-one  the command exited 1 (4.2s), 12 lines matched
+  --- FAIL: TestSplit (0.00s)
+      --- FAIL: TestSplit/case_1 (0.00s)
+      --- FAIL: TestSplit/case_2 (0.00s)
+      --- FAIL: TestSplit/case_3 (0.00s)
+      --- FAIL: TestSplit/case_4 (0.00s)
+      --- FAIL: TestSplit/case_5 (0.00s)
+      --- FAIL: TestSplit/case_6 (0.00s)
+      --- FAIL: TestSplit/case_7 (0.00s)
+      --- FAIL: TestSplit/case_8 (0.00s)
+      --- FAIL: TestSplit/case_9 (0.00s)
+  (and 2 more)
 tried breaks.hunk:m02-nil-map     the command exited 2 (0.9s), 0 lines matched
 tried breaks.hunk:m03-swap        the command exited 0 (4.0s), 0 lines matched
 
@@ -6,6 +17,7 @@ $ go test ./...
 ok  	example.com/x	4.0s
 (last 1 of 1 lines)
 tried breaks.hunk:m04-loop        the command timed out after 1m30s, 1 line matched
+  --- FAIL: TestCache (0.00s)
 
 $ go test ./...
 --- FAIL: TestCache (0.00s)

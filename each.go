@@ -720,8 +720,8 @@ func (cfg eachConfig) read(v *Verify) []figure {
 			figures = readFigures(v.Tail)
 		}
 		if cfg.count != nil {
-			n := matchingLines(cfg.count, v.Tail)
-			v.Matched = &n
+			n, lines := matchingLines(cfg.count, v.Tail)
+			v.Matched, v.MatchedLines = &n, lines
 		}
 	}
 	v.Tail = tailOf(v.Tail, cfg.verifyLines)
@@ -731,15 +731,48 @@ func (cfg eachConfig) read(v *Verify) []figure {
 // matchingLines is how many of lines re matches, each without the carriage
 // return a CRLF ending leaves on it, since the output is split at newlines
 // alone and a pattern ending in $ would otherwise match no line a Windows
-// tool printed. Lines, not matches: a line that matches twice is one.
-func matchingLines(re *regexp.Regexp, lines []string) int {
+// tool printed. Lines, not matches: a line that matches twice is one. And the
+// first countLinesLimit of those lines, in order and without that carriage
+// return, which say what caught a break: the test written for it, or another
+// (#217).
+func matchingLines(re *regexp.Regexp, lines []string) (int, []string) {
 	n := 0
+	var first []string
 	for _, l := range lines {
-		if re.MatchString(strings.TrimSuffix(l, "\r")) {
+		if l = strings.TrimSuffix(l, "\r"); re.MatchString(l) {
+			if n < countLinesLimit {
+				first = append(first, l)
+			}
 			n++
 		}
 	}
-	return n
+	return n, first
+}
+
+// countLinesLimit is how many of the lines --count matched a run keeps and its
+// patch's line shows (#217); the rest are counted, as a near miss lists the
+// first ten places and counts the rest. A break that fails hundreds of tests
+// is told by its count.
+const countLinesLimit = 10
+
+// writeMatchedLines is each line --count matched, under the patch's line, and
+// how many more there were than it keeps (#217): the run's, or under --runs
+// every run's that matched any, each under its number as its output is.
+func writeMatchedLines(w io.Writer, runs []*Verify) {
+	for _, r := range runs {
+		if r.Matched == nil || *r.Matched == 0 {
+			continue
+		}
+		if len(runs) > 1 {
+			fmt.Fprintf(w, "  (run %d of %d)\n", r.Run, r.Runs)
+		}
+		for _, l := range r.MatchedLines {
+			fmt.Fprintf(w, "  %s\n", shown([]byte(l), false))
+		}
+		if more := *r.Matched - len(r.MatchedLines); more > 0 {
+			fmt.Fprintf(w, "  (and %d more)\n", more)
+		}
+	}
 }
 
 // tryBase is a --measure run's turn with no patch applied (#154): the build
@@ -1159,6 +1192,13 @@ func writeEachLine(cfg eachConfig, w io.Writer, width int, ep *eachPatch) {
 		}
 	}
 	fmt.Fprintln(w)
+	if what == "command" {
+		runs := ep.runs
+		if len(runs) <= 1 {
+			runs = []*Verify{v}
+		}
+		writeMatchedLines(w, runs)
+	}
 	switch {
 	case what == "command" && len(ep.runs) > 1:
 		// Every run's output, each under its number, where any of them is
@@ -1391,7 +1431,7 @@ func eachJSON(cfg eachConfig, patches []*eachPatch, bases eachBaselines, code in
 				// nothing to bury in an object, and one --try's carries it
 				// (#89).
 				if v.Ran {
-					jp.Output, jp.Matched = v.Tail, v.Matched
+					jp.Output, jp.Matched, jp.MatchedLines = v.Tail, v.Matched, v.MatchedLines
 				}
 				jp.Runs = cfg.runsJSON(ep.runs)
 			}
@@ -1450,5 +1490,8 @@ func (cfg eachConfig) runsJSON(runs []*Verify) []jsonEachRun {
 // eachCommandJSON is the command's run on the tree as it is for --json: its
 // output whatever the end, as every run of the command carries it.
 func eachCommandJSON(c *Verify) *jsonEachRun {
-	return &jsonEachRun{Ran: c.Ran, OK: c.OK, Status: c.Status, Seconds: c.Seconds, Matched: c.Matched, Output: c.Tail, jsonEnded: endedJSON(c)}
+	return &jsonEachRun{
+		Ran: c.Ran, OK: c.OK, Status: c.Status, Seconds: c.Seconds,
+		Matched: c.Matched, MatchedLines: c.MatchedLines, Output: c.Tail, jsonEnded: endedJSON(c),
+	}
 }

@@ -207,6 +207,9 @@ FLAGS
                         output that match RE, a Go regexp, and put the number
                         on its line, "2 lines matched", and in --json: how many
                         tests a break failed, with '^ *--- FAIL' for go test.
+                        The first 10 lines it matched print under the line,
+                        then "(and N more)", and in --json as matched_lines:
+                        which tests caught the break.
                         Every line the command printed is read, not only the
                         --verify-lines tail, a CR at a line's end left off. A
                         command that exited nonzero with no line matched was
