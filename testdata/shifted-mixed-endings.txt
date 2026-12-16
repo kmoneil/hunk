@@ -7,3 +7,5 @@ hunk 2  f.txt  (patch line 7)
   the file has mixed line endings, and --eol auto counted only the copies in its dominant one; add a line of context so old fits one place
   line numbers count against the file as the hunk before this one would have left it,
   not as it is on disk: nothing was written.
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

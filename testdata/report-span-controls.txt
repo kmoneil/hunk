@@ -8,3 +8,5 @@ hunk 1  f.txt  (patch line 2)
       2 | one<U+000D>TWO
       3 | a<U+009B>b
   on line 1 your old has none; the file's ends in a space
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

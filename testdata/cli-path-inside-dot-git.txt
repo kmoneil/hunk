@@ -1,1 +1,3 @@
 hunk: x: it is .git or inside it, which is git's own and not the working tree; hunk never edits there (it resolves to .git/config); the root is /the/root
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

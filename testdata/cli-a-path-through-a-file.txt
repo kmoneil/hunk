@@ -14,3 +14,5 @@ hunk 5  sub/keep.txt  (patch line 12)
 
   no anchor found: not one line of your old appears in the file,
   even ignoring whitespace. The text is not there.
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

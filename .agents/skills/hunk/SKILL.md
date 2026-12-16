@@ -61,6 +61,13 @@ success.
 The near-miss report exists so that a failed match costs zero extra round trips.
 Using it is the whole point.
 
+**A refused patch that came on stdin is kept**, and the report's last line
+names the file: `the patch is kept in /tmp/hunk-patch-N.hunk, to change and
+resend with -f`. Change the hunk the report names in that file with your
+file-editing tool and `hunk -f` it; or, where the hunk was right and the tree
+was not ready for it yet, put the tree right and send the same file. Either way
+the rest of the batch is not typed again.
+
 ## The format, in one call
 
 `hunk format` prints the grammar and a worked example that applies. Run it once
@@ -530,7 +537,7 @@ HUNK
 If a hunk in it was wrong instead, change the file with your file-editing tool
 and `hunk -f` it. Resent as it is, it fails as it did. Nothing is kept for a
 patch given with `-f`, which is a file already, under `--keep-on-fail`, whose
-batch stays, or under `--try`.
+batch stays, or after a `--try` whose batch applied.
 
 `CMD` is any shell command, run with the user's permissions, and so is
 `--try`'s. A permission rule that allows `hunk` therefore allows whatever those

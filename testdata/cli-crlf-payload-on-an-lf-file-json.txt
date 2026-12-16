@@ -15,5 +15,6 @@
         "detail": "the patch's lines end in CRLF and the file's in LF; write the patch with LF line endings"
       }
     }
-  ]
+  ],
+  "kept_patch": "$TMPDIR/hunk-patch-N.hunk"
 }

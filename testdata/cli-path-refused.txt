@@ -1,1 +1,3 @@
 hunk: ../outside.txt: the path climbs out of the root; the root is /the/root
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

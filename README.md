@@ -101,6 +101,14 @@ Markdown. Where it cannot name a cause it still prints the closest span in the
 file and the first line that differs, with the column. When the text occurs too
 many times it prints every line number and suggests the count to write.
 
+A patch sent on stdin, as a heredoc, is nowhere but in the command that sent
+it, so a refused one is kept, and the report's last line names the file:
+`the patch is kept in /tmp/hunk-patch-2210473.hunk, to change and resend with
+-f`. Change the hunk the report names in that file, or put right whatever in
+the tree the batch was written ahead of, and send it with `-f`: one hunk of
+eighteen that missed costs a line, not the eighteen typed again. The kept file
+is described under [Verify, and rollback](#verify-and-rollback).
+
 ## The format
 
 Not a diff. There are no line numbers, no context lines, and no `-`/`+`
@@ -631,9 +639,11 @@ hunk after it: patches one after another are one batch, so
 `cat /tmp/hunk-patch-2210473.hunk more.hunk | hunk --verify 'go build ./...'`
 applies both or neither. `--json` carries the path as `kept_patch`. The same
 goes for a verify that could not start, a rollback that could not finish
-(exit 4) and a signal while the batch was on disk. Nothing is kept for a patch
-given with `-f FILE`, which is a file already, under `--keep-on-fail`, whose
-batch stays, or under `--try`, which is for an edit you do not mean to keep.
+(exit 4), a signal while the batch was on disk, and a patch refused at exit 2,
+under `--dry-run` and `--try` too. Nothing is kept for a patch given with
+`-f FILE`, which is a file already, under `--keep-on-fail`, whose batch stays,
+or after a `--try` whose batch applied, which is for an edit you do not mean to
+keep.
 The file is readable by its owner only, and is not removed: the system clears
 its temporary directory. A patch that could not be kept is said in that line's
 place, and the exit is the rollback's.
@@ -1349,8 +1359,10 @@ status, and an `--each` that could not put the copy back between patches stops
 at 5 rather than 4.
 
 **Exit 2 is not an error condition to route around.** It is the tool working,
-and it is the one to expect routinely: fix the patch and resend. Exit 4 is the
-only one that leaves the tree in a state you have to look at.
+and it is the one to expect routinely: fix the patch and resend. A patch that
+came on stdin is in the file the report's last line names, to change and send
+with `-f`. Exit 4 is the only one that leaves the tree in a state you have to
+look at.
 
 `--json` emits the same information as one object, near-miss span included, so a
 program never has to parse the text.

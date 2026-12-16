@@ -343,7 +343,9 @@ EXIT CODES
 
 Exit 2 is the one to expect routinely and act on without alarm: fix the patch
 and resend. The report prints the bytes that are actually in the file, so the
-fix is usually a paste rather than a re-read.
+fix is usually a paste rather than a re-read. A patch read from stdin is kept
+in a new file in the temporary directory, named on the report's last line, to
+change and resend with -f.
 
 Under --try the exit is the command's own status, 124 for a --timeout. Under
 --try --each it is the run's, and a command's status never passes through: 0
@@ -982,9 +984,16 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 	// gone: a verify that failed or could not start, a rollback that could
 	// not finish, a signal. Not -f's file, which is the caller's already; not
 	// --keep-on-fail's batch, which stays; not --try's, which is meant to go.
+	//
+	// So is one refused at exit 2, a hunk that did not match or a path
+	// refused (#212), under --dry-run and --try too: the fix is one line of
+	// it, or something outside it after which it applies as it is, and the
+	// rest of the batch would otherwise be typed again. Not exit 1's, whose
+	// bytes may not be the patch that was meant.
+	rolledBack := v != nil && !stays && *verify != "" && !*dryRun
 	var kept string
 	var keptErr error
-	if v != nil && !stays && *verify != "" && !*dryRun && patchFromStdin(patchFile.path) {
+	if (rolledBack || ExitCode(err) == exitNoMatch) && patchFromStdin(patchFile.path) {
 		kept, keptErr = keepPatch(src)
 	}
 

@@ -1,5 +1,6 @@
 {
   "ok": false,
   "exit": 2,
-  "error": "x/../in.txt: a .. follows the symlink x -> sub/deep, so the path reads two ways: sub/in.txt walked, in.txt as text; name the file itself; the root is /the/root"
+  "error": "x/../in.txt: a .. follows the symlink x -> sub/deep, so the path reads two ways: sub/in.txt walked, in.txt as text; name the file itself; the root is /the/root",
+  "kept_patch": "$TMPDIR/hunk-patch-N.hunk"
 }

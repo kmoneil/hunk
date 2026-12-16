@@ -8,3 +8,5 @@ hunk 1  a.txt  (patch line 2)
 
 hunk 2  p  (patch line 7)
   it is a named pipe, not a file; the root is /the/root
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

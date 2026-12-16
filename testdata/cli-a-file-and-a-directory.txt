@@ -5,3 +5,5 @@ hunk 2  internal/0  (patch line 2)
 
 hunk 4  cmd  (patch line 4)
   hunk 3 creates cmd/main.go inside it, so it cannot also be a file; the root is /the/root
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

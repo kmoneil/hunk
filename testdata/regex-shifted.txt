@@ -9,3 +9,5 @@ hunk 2  a.txt  (patch line 7)
   change the pattern, or say "@@ re x1"
   line numbers count against the file as the hunk before this one would have left it,
   not as it is on disk: nothing was written.
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

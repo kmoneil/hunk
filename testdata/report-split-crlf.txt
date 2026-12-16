@@ -5,3 +5,5 @@ hunk 1  f.txt  (patch line 2)
   at line 1
 
   old begins on the newline of a CRLF and new does not begin with one, which would leave its carriage return on its own; start old after the newline, or pass --eol strict to edit the bytes as they are
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

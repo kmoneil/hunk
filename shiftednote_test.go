@@ -62,8 +62,10 @@ func TestAShiftedRefusalSaysItsLinesAreShifted(t *testing.T) {
 			if !strings.Contains(errOut, c.lines) {
 				t.Errorf("does not say %q:\n%s", c.lines, errOut)
 			}
-			if !strings.HasSuffix(errOut, "  "+shiftNote) {
-				t.Errorf("does not end with the note on shifted lines:\n%s", errOut)
+			// The note ends the hunk's block; the patch, from stdin, is kept
+			// after it (#212).
+			if !strings.HasSuffix(errOut, "  "+shiftNote+"\nthe patch is kept in "+keptPlaceholder+", to change and resend with -f\n") {
+				t.Errorf("does not end with the note on shifted lines, then the kept patch:\n%s", errOut)
 			}
 			golden(t, c.golden, errOut)
 			assertUnchanged(t, root, before)

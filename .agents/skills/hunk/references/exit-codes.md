@@ -10,7 +10,7 @@ guarantee.
 | --- | --- | --- |
 | 0 | applied, verify passed if given | changed |
 | 1 | usage or a malformed patch | untouched |
-| 2 | a hunk did not match | untouched |
+| 2 | a hunk did not match; a patch from stdin is kept in the file the last line names | untouched |
 | 3 | verify failed, rolled back; a patch from stdin is kept in the file the last line names | the same bytes and mode |
 | 4 | verify failed and rollback was incomplete | **inconsistent** |
 | 5 | I/O error | untouched, unless the message says otherwise |
