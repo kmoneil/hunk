@@ -2,13 +2,16 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -532,5 +535,83 @@ func needsTreeLock(t *testing.T) {
 	t.Helper()
 	if sysFlock == nil {
 		t.Skip("no flock(2) on this platform, so hunk takes no tree lock: #128")
+	}
+}
+
+// withoutShellTmpWarning is a report with Git for Windows' bash's warning
+// about /tmp taken out of a command's output, and the line it added to the
+// "(last N of M lines)" count under that output taken off the count. bash
+// checks at startup that /tmp is there, and says so when it cannot find it.
+// Since the windows-2025 image of 2026-11-23 it has said so now and then on
+// the runner in a test whose TMP and TEMP name a directory that exists: two
+// runs of three on one tree, 2026-12-16 (t186), why not yet known. The line is
+// the shell talking about its environment, which hunk passes on as it passes
+// on all the command printed, and not what any test here is about; keep_test.go
+// tolerates it for the same reason. Elsewhere the line never comes, and s comes
+// back as it is.
+func withoutShellTmpWarning(s string) string {
+	at := reShellTmpWarning.FindStringIndex(s)
+	if at == nil {
+		return s
+	}
+	rest := s[at[1]:]
+	if m := reOutputTail.FindStringSubmatchIndex(rest); m != nil {
+		n, _ := strconv.Atoi(rest[m[2]:m[3]])
+		of, _ := strconv.Atoi(rest[m[4]:m[5]])
+		rest = rest[:m[0]] + fmt.Sprintf("(last %d of %d lines)", n-1, of-1) + rest[m[1]:]
+	}
+	return s[:at[0]] + rest
+}
+
+// reShellTmpWarning is the line, under whatever name the shell was started
+// by: bash.exe on the runner, though hunk asks for sh.
+var reShellTmpWarning = regexp.MustCompile(`(?m)^[^\s:]+: warning: could not find /tmp, please create!\n`)
+
+// reOutputTail is the count a report puts under a command's output.
+var reOutputTail = regexp.MustCompile(`\(last (\d+) of (\d+) lines\)`)
+
+// TestWithoutShellTmpWarning: the warning Git for Windows' bash gives of /tmp
+// comes out of a report, and so does the line it added to the count under the
+// command's output; a report without it is left as it is (t186).
+func TestWithoutShellTmpWarning(t *testing.T) {
+	const refusal = "hunk: the command exited 1 with no patch applied\n\n$ false\n"
+	for _, c := range []struct {
+		name, in, want string
+	}{
+		{"none", refusal + "the port is taken\n(last 1 of 1 lines)\n", refusal + "the port is taken\n(last 1 of 1 lines)\n"},
+		{
+			"as the runner printed it, 2026-12-16",
+			refusal + "bash.exe: warning: could not find /tmp, please create!\nthe port is taken\n(last 2 of 2 lines)\n",
+			refusal + "the port is taken\n(last 1 of 1 lines)\n",
+		},
+		{
+			"under the name sh",
+			refusal + "sh.exe: warning: could not find /tmp, please create!\nthe port is taken\n(last 2 of 2 lines)\n",
+			refusal + "the port is taken\n(last 1 of 1 lines)\n",
+		},
+		{
+			"a tail cut short counts the lines left",
+			refusal + "bash.exe: warning: could not find /tmp, please create!\nb\nc\n(last 3 of 12 lines)\n",
+			refusal + "b\nc\n(last 2 of 11 lines)\n",
+		},
+		{
+			"the count after the warning, not one before it",
+			"(last 5 of 5 lines)\n" + refusal + "bash.exe: warning: could not find /tmp, please create!\nx\n(last 2 of 2 lines)\n",
+			"(last 5 of 5 lines)\n" + refusal + "x\n(last 1 of 1 lines)\n",
+		},
+		{
+			"no count under it",
+			refusal + "bash.exe: warning: could not find /tmp, please create!\nx\n",
+			refusal + "x\n",
+		},
+		{
+			"the words inside a line are not the warning",
+			refusal + "echo bash.exe: warning: could not find /tmp, please create!\n(last 1 of 1 lines)\n",
+			refusal + "echo bash.exe: warning: could not find /tmp, please create!\n(last 1 of 1 lines)\n",
+		},
+	} {
+		if got := withoutShellTmpWarning(c.in); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
 	}
 }
