@@ -20,7 +20,19 @@
         "ran": true,
         "status": 1,
         "seconds": 4.2,
-        "matched": 3,
+        "matched": 12,
+        "matched_lines": [
+          "--- FAIL: TestSplit (0.00s)",
+          "    --- FAIL: TestSplit/case_1 (0.00s)",
+          "    --- FAIL: TestSplit/case_2 (0.00s)",
+          "    --- FAIL: TestSplit/case_3 (0.00s)",
+          "    --- FAIL: TestSplit/case_4 (0.00s)",
+          "    --- FAIL: TestSplit/case_5 (0.00s)",
+          "    --- FAIL: TestSplit/case_6 (0.00s)",
+          "    --- FAIL: TestSplit/case_7 (0.00s)",
+          "    --- FAIL: TestSplit/case_8 (0.00s)",
+          "    --- FAIL: TestSplit/case_9 (0.00s)"
+        ],
         "output": [
           "--- FAIL: TestSplit (0.00s)",
           "FAIL"
@@ -56,6 +68,9 @@
         "status": 124,
         "seconds": 90,
         "matched": 1,
+        "matched_lines": [
+          "--- FAIL: TestCache (0.00s)"
+        ],
         "output": [
           "--- FAIL: TestCache (0.00s)",
           "=== RUN   TestLoop"

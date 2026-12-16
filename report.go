@@ -45,8 +45,10 @@ type Verify struct {
 
 	// Matched is how many lines of the whole output matched --count under
 	// --try --each (#189), read before Tail was cut to its tail; nil without
-	// --count, and for a run a signal ended.
-	Matched *int
+	// --count, and for a run a signal ended. MatchedLines is the first
+	// countLinesLimit of them (#217).
+	Matched      *int
+	MatchedLines []string
 
 	// Applied, RolledBack and NotRestored describe the failure (§5.3, §6.3).
 	Applied     int
@@ -1071,12 +1073,13 @@ type jsonEach struct {
 // it ended by itself or by the timeout, since that is the compile error the
 // patch's author reads; the command's is there always.
 type jsonEachRun struct {
-	Ran     bool     `json:"ran"`
-	OK      bool     `json:"ok"`
-	Status  int      `json:"status"`
-	Seconds float64  `json:"seconds"`
-	Matched *int     `json:"matched,omitempty"`
-	Output  []string `json:"output,omitempty"`
+	Ran          bool     `json:"ran"`
+	OK           bool     `json:"ok"`
+	Status       int      `json:"status"`
+	Seconds      float64  `json:"seconds"`
+	Matched      *int     `json:"matched,omitempty"`
+	MatchedLines []string `json:"matched_lines,omitempty"`
+	Output       []string `json:"output,omitempty"`
 	jsonEnded
 	// Runs is every run of the check under --runs (#198), its own fields
 	// those of the last.
@@ -1095,6 +1098,7 @@ type jsonEachRun struct {
 // with no patch applied, whose patch is "base", and round is its round.
 // matched is --count's (#189), a pointer as status is: 0 lines matched is a
 // catch by something other than the pattern, and absent is no --count.
+// matched_lines is the first ten of those lines (#217).
 type jsonEachPatch struct {
 	Patch string `json:"patch"`
 	Base  bool   `json:"base,omitempty"`
@@ -1102,21 +1106,22 @@ type jsonEachPatch struct {
 	// Runs is every run of the patch's command under --runs (#198); the
 	// fields beside it are the run that decides: the first that exited 0,
 	// or else the last.
-	Runs        []jsonEachRun `json:"runs,omitempty"`
-	Ran         bool          `json:"ran"`
-	Status      *int          `json:"status,omitempty"`
-	Seconds     float64       `json:"seconds,omitempty"`
-	Build       *jsonEachRun  `json:"build,omitempty"`
-	Hunks       int           `json:"hunks,omitempty"`
-	Added       *int          `json:"added,omitempty"`
-	Removed     *int          `json:"removed,omitempty"`
-	Matched     *int          `json:"matched,omitempty"`
-	Output      []string      `json:"output,omitempty"`
-	RolledBack  int           `json:"rolled_back,omitempty"`
-	NotRestored []jsonRestore `json:"not_restored,omitempty"`
-	Gone        []string      `json:"already_gone,omitempty"`
-	Left        []jsonLeft    `json:"dirs_left,omitempty"`
-	Error       string        `json:"error,omitempty"`
+	Runs         []jsonEachRun `json:"runs,omitempty"`
+	Ran          bool          `json:"ran"`
+	Status       *int          `json:"status,omitempty"`
+	Seconds      float64       `json:"seconds,omitempty"`
+	Build        *jsonEachRun  `json:"build,omitempty"`
+	Hunks        int           `json:"hunks,omitempty"`
+	Added        *int          `json:"added,omitempty"`
+	Removed      *int          `json:"removed,omitempty"`
+	Matched      *int          `json:"matched,omitempty"`
+	MatchedLines []string      `json:"matched_lines,omitempty"`
+	Output       []string      `json:"output,omitempty"`
+	RolledBack   int           `json:"rolled_back,omitempty"`
+	NotRestored  []jsonRestore `json:"not_restored,omitempty"`
+	Gone         []string      `json:"already_gone,omitempty"`
+	Left         []jsonLeft    `json:"dirs_left,omitempty"`
+	Error        string        `json:"error,omitempty"`
 	jsonEnded
 }
 

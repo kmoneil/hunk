@@ -11,6 +11,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -241,7 +242,10 @@ func TestEachCountReadsTheWholeOutput(t *testing.T) {
 		if got := eachLineFor(errOut, patch["two"]); !strings.HasSuffix(got, "the command exited 1 (0.0s), 4 lines matched") {
 			t.Errorf("line = %q", got)
 		}
-		if !strings.Contains(errOut, "\nexit status 1\n(last 1 of 6 lines)\n") || strings.Contains(errOut, "--- FAIL: T4\n") {
+		// The tail is what follows the command; the lines it matched are
+		// above it, under the patch's line (#217).
+		_, tail, _ := strings.Cut(errOut, "\n$ ")
+		if !strings.Contains(tail, "\nexit status 1\n(last 1 of 6 lines)\n") || strings.Contains(tail, "--- FAIL: T4\n") {
 			t.Errorf("the tail is not cut to 1 of 6 lines: %q", errOut)
 		}
 	})
@@ -368,6 +372,133 @@ func TestEachCountEveryRun(t *testing.T) {
 }
 
 func intp(n int) *int { return &n }
+
+// TestEachCountShowsTheLinesItMatched is #217 through the real CLI: the lines
+// --count matched print under the patch's line, before any tail, ten at most
+// and then how many more, each as the output had it but for a CRLF's carriage
+// return, a control character by name; none for a run that matched none; and
+// under --runs each run's, under its number.
+func TestEachCountShowsTheLinesItMatched(t *testing.T) {
+	// The issue's repro: two failing tests and forty lines of log after them.
+	issue := `grep -qx 1 n.txt && exit 0; echo '--- FAIL: TestA'; echo '--- FAIL: TestB'; i=1; while [ $i -le 40 ]; do echo "log $i"; i=$((i+1)); done; exit 1`
+	twelve := `grep -qx 1 n.txt && exit 0; i=0; while [ $i -lt 12 ]; do echo "--- FAIL: T$i"; echo "    log $i"; i=$((i+1)); done; exit 1`
+	var ten strings.Builder
+	for i := range countLinesLimit {
+		fmt.Fprintf(&ten, "  --- FAIL: T%d\n", i)
+	}
+	for _, c := range []struct {
+		name   string
+		cmd    string
+		flags  []string
+		breaks []string
+		want   string // what follows the first patch's line, up to the next blank line, "tried" line or summary
+	}{
+		{
+			name: "the issue's: under the line, before the tail", cmd: issue, flags: []string{"--verify-lines", "3"}, breaks: []string{"two"},
+			want: "  --- FAIL: TestA\n  --- FAIL: TestB\n\n$ " + issue + "\nlog 38\n",
+		},
+		{
+			name: "a subtest's indent is kept", cmd: countSuite, breaks: []string{"three"},
+			want: "  " + "    --- FAIL: T1 (0.00s)\n" + "  " + "    --- FAIL: T2 (0.00s)\n",
+		},
+		{name: "none matched, none shown", cmd: countSuite, breaks: []string{"zero", "two"}, want: ""},
+		{name: "ten, and how many more", cmd: twelve, breaks: []string{"two"}, want: ten.String() + "  (and 2 more)\n"},
+		{
+			name: "a CRLF's carriage return is not shown", cmd: `grep -qx 1 n.txt && exit 0; printf '%s\r\n' '--- FAIL: T1'; exit 1`,
+			breaks: []string{"two"}, want: "  --- FAIL: T1\n",
+		},
+		{
+			name: "a control character is shown by name", cmd: `grep -qx 1 n.txt && exit 0; printf -- '--- FAIL: \033[31mT1\n'; exit 1`,
+			breaks: []string{"two"}, want: "  --- FAIL: <U+001B>[31mT1\n",
+		},
+		{
+			name: "under --measure too, before the output it prints whole", cmd: countSuite, flags: []string{"--measure"}, breaks: []string{"three"},
+			want: "      --- FAIL: T1 (0.00s)\n      --- FAIL: T2 (0.00s)\n\n$ ",
+		},
+		{
+			name: "under --runs, each run's under its number", cmd: countSuite, flags: []string{"--runs", "2"}, breaks: []string{"two"},
+			want: "  (run 1 of 2)\n      --- FAIL: T1 (0.00s)\n  (run 2 of 2)\n      --- FAIL: T1 (0.00s)\n",
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root, patch := countFixture(t)
+			args := append(append([]string{"--try", c.cmd, "--count", failLines}, c.flags...), "--each")
+			for _, b := range c.breaks {
+				args = append(args, patch[b])
+			}
+			code, out, errOut := runCLI(t, root, args, "")
+			if code != exitOK {
+				t.Fatalf("exit %d:\n%s%s", code, errOut, out)
+			}
+			_, after, ok := strings.Cut(errOut, short(patch[c.breaks[0]]))
+			if !ok {
+				t.Fatalf("no line for %s:\n%s", c.breaks[0], errOut)
+			}
+			_, after, _ = strings.Cut(after, "\n")
+			got := after
+			if i := strings.Index("\n"+got, "\ntried "); i >= 0 {
+				got = got[:i]
+			}
+			if c.want != "" && !strings.HasPrefix(got, c.want) || c.want == "" && got != "" {
+				t.Errorf("under the line:\n%s\nwant it to begin:\n%s\nall of it:\n%s", got, c.want, errOut)
+			}
+			if strings.Contains(errOut, "(and ") != strings.Contains(c.want, "(and ") {
+				t.Errorf("an (and N more) where there is none, or none where there is:\n%s", errOut)
+			}
+		})
+	}
+
+	t.Run("--quiet shows a caught patch's lines with nothing else", func(t *testing.T) {
+		root, patch := countFixture(t)
+		code, out, errOut := runCLI(t, root, []string{"--quiet", "--try", countSuite, "--count", failLines, "--each", patch["three"]}, "")
+		if code != exitOK || out+errOut != "" {
+			t.Errorf("exit %d, printed %q%q", code, errOut, out)
+		}
+	})
+
+	t.Run("without --count no line is shown", func(t *testing.T) {
+		root, patch := countFixture(t)
+		_, _, errOut := runCLI(t, root, []string{"--try", countSuite, "--each", patch["three"]}, "")
+		if strings.Contains(errOut, "--- FAIL") {
+			t.Errorf("a line shown without --count:\n%s", errOut)
+		}
+	})
+
+	t.Run("--json: matched_lines beside matched, ten at most, under runs too", func(t *testing.T) {
+		root, patch := countFixture(t)
+		type entry struct {
+			Matched      *int     `json:"matched"`
+			MatchedLines []string `json:"matched_lines"`
+			Runs         []struct {
+				Matched      *int     `json:"matched"`
+				MatchedLines []string `json:"matched_lines"`
+			} `json:"runs"`
+		}
+		var r struct {
+			Each struct {
+				Patches []entry `json:"patches"`
+			} `json:"each"`
+		}
+		_, out, _ := runCLI(t, root, []string{"--json", "--try", twelve, "--count", failLines, "--each", patch["two"]}, "")
+		must(t, json.Unmarshal([]byte(out), &r))
+		p := r.Each.Patches[0]
+		if is(p.Matched) != is(intp(12)) || len(p.MatchedLines) != countLinesLimit || p.MatchedLines[0] != "--- FAIL: T0" || p.MatchedLines[9] != "--- FAIL: T9" {
+			t.Errorf("matched %s, matched_lines %q", is(p.Matched), p.MatchedLines)
+		}
+
+		_, out, _ = runCLI(t, root, []string{"--json", "--try", countSuite, "--count", failLines, "--runs", "2", "--each", patch["three"], patch["zero"]}, "")
+		r.Each.Patches = nil
+		must(t, json.Unmarshal([]byte(out), &r))
+		three, zero := r.Each.Patches[0], r.Each.Patches[1]
+		want := []string{"    --- FAIL: T1 (0.00s)", "    --- FAIL: T2 (0.00s)"}
+		if !slices.Equal(three.MatchedLines, want) || len(three.Runs) != 2 || !slices.Equal(three.Runs[1].MatchedLines, want) {
+			t.Errorf("three: %+v", three)
+		}
+		if is(zero.Matched) != "." || zero.MatchedLines != nil || strings.Count(out, `"matched_lines"`) != 3 {
+			t.Errorf("zero: %+v; matched_lines %d times in:\n%s", zero, strings.Count(out, `"matched_lines"`), out)
+		}
+	})
+}
 
 // TestEachCountJSON: each.count is the pattern, and every run of the command
 // has matched, 0 included, the runs on the tree as it is too; without
@@ -581,26 +712,42 @@ func TestPatternFlag(t *testing.T) {
 // TestMatchingLines is the count itself: lines, not matches, each without
 // one CRLF's carriage return.
 func TestMatchingLines(t *testing.T) {
+	var twelve, ten []string
+	for i := range 12 {
+		twelve = append(twelve, fmt.Sprintf("--- FAIL: T%d", i), "ok")
+		if i < countLinesLimit {
+			ten = append(ten, fmt.Sprintf("--- FAIL: T%d", i))
+		}
+	}
 	for _, c := range []struct {
 		name, pattern string
 		lines         []string
 		want          int
+		kept          []string // the lines kept to show (#217)
 	}{
-		{"no lines", failLines, nil, 0},
-		{"none match", failLines, []string{"ok", "PASS"}, 0},
-		{"go test's failures, a subtest's indented", failLines, []string{"--- FAIL: TestA (0.00s)", "    --- FAIL: TestA/x (0.00s)", "FAIL", "FAIL\tpkg\t0.1s"}, 2},
-		{"a line that matches twice is one", "FAIL", []string{"FAIL FAIL", "ok"}, 1},
-		{"unanchored, anywhere in the line", "panic", []string{"goroutine 1: panic: boom", "x"}, 1},
-		{"a carriage return before the newline is not part of the line", `FAIL$`, []string{"FAIL\r", "FAIL"}, 2},
-		{"only one carriage return is", `FAIL$`, []string{"FAIL\r\r"}, 0},
-		{"a carriage return within a line stays", `^a$`, []string{"a\rb"}, 0},
-		{"a pattern that names a carriage return matches none at the end", `\r$`, []string{"FAIL\r"}, 0},
-		{"empty lines, by ^$", `^$`, []string{"", "a", ""}, 2},
-		{"bytes that are not UTF-8", `^x`, []string{"x\xff\xfe", "\xffx"}, 1},
+		{"no lines", failLines, nil, 0, nil},
+		{"none match", failLines, []string{"ok", "PASS"}, 0, nil},
+		{
+			"go test's failures, a subtest's indented", failLines,
+			[]string{"--- FAIL: TestA (0.00s)", "    --- FAIL: TestA/x (0.00s)", "FAIL", "FAIL\tpkg\t0.1s"},
+			2,
+			[]string{"--- FAIL: TestA (0.00s)", "    --- FAIL: TestA/x (0.00s)"},
+		},
+		{"a line that matches twice is one", "FAIL", []string{"FAIL FAIL", "ok"}, 1, []string{"FAIL FAIL"}},
+		{"unanchored, anywhere in the line", "panic", []string{"goroutine 1: panic: boom", "x"}, 1, []string{"goroutine 1: panic: boom"}},
+		{"a carriage return before the newline is not part of the line", `FAIL$`, []string{"FAIL\r", "FAIL"}, 2, []string{"FAIL", "FAIL"}},
+		{"only one carriage return is", `FAIL$`, []string{"FAIL\r\r"}, 0, nil},
+		{"and only one is taken off a line kept", `FAIL`, []string{"FAIL\r\r"}, 1, []string{"FAIL\r"}},
+		{"a carriage return within a line stays", `^a$`, []string{"a\rb"}, 0, nil},
+		{"a pattern that names a carriage return matches none at the end", `\r$`, []string{"FAIL\r"}, 0, nil},
+		{"empty lines, by ^$", `^$`, []string{"", "a", ""}, 2, []string{"", ""}},
+		{"bytes that are not UTF-8", `^x`, []string{"x\xff\xfe", "\xffx"}, 1, []string{"x\xff\xfe"}},
+		{"the first ten kept, in order, and the rest counted", failLines, twelve, 12, ten},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := matchingLines(regexp.MustCompile(c.pattern), c.lines); got != c.want {
-				t.Errorf("matchingLines(%q, %q) = %d, want %d", c.pattern, c.lines, got, c.want)
+			got, kept := matchingLines(regexp.MustCompile(c.pattern), c.lines)
+			if got != c.want || !slices.Equal(kept, c.kept) {
+				t.Errorf("matchingLines(%q, %q) = %d, %q; want %d, %q", c.pattern, c.lines, got, kept, c.want, c.kept)
 			}
 		})
 	}
@@ -619,19 +766,24 @@ func TestEachReadCountsAndCuts(t *testing.T) {
 		matched string // is() of v.Matched afterwards
 		tail    int
 		figures bool
+		kept    int // how many of the matched lines v keeps to show (#217)
 	}{
-		{"ran", eachConfig{count: re, verifyLines: 1}, &Verify{Ran: true, Status: 1, Tail: lines()}, "||.", 1, false},
-		{"timed out: counted", eachConfig{count: re, verifyLines: 2}, &Verify{Ran: true, Status: 124, TimedOut: time.Second, Tail: lines()}, "||.", 2, false},
-		{"a signal ended it: not counted, cut", eachConfig{count: re, verifyLines: 1}, &Verify{Ran: true, Signal: os.Interrupt, Tail: lines()}, "absent", 1, false},
-		{"never ran", eachConfig{count: re, verifyLines: 1}, &Verify{Ran: false}, "absent", 0, false},
-		{"no --count", eachConfig{verifyLines: 1}, &Verify{Ran: true, Tail: lines()}, "absent", 1, false},
-		{"--measure and --count: both read", eachConfig{count: re, measure: true, verifyLines: 40}, &Verify{Ran: true, Tail: []string{"--- FAIL: A (0.25s)"}}, "|.", 1, true},
-		{"--measure, timed out: counted, numbers not read", eachConfig{count: re, measure: true, verifyLines: 40}, &Verify{Ran: true, TimedOut: time.Second, Tail: []string{"--- FAIL: A (0.25s)"}}, "|.", 1, false},
+		// Both matched lines are kept though the tail is cut to one line.
+		{"ran", eachConfig{count: re, verifyLines: 1}, &Verify{Ran: true, Status: 1, Tail: lines()}, "||.", 1, false, 2},
+		{"timed out: counted", eachConfig{count: re, verifyLines: 2}, &Verify{Ran: true, Status: 124, TimedOut: time.Second, Tail: lines()}, "||.", 2, false, 2},
+		{"a signal ended it: not counted, cut", eachConfig{count: re, verifyLines: 1}, &Verify{Ran: true, Signal: os.Interrupt, Tail: lines()}, "absent", 1, false, 0},
+		{"never ran", eachConfig{count: re, verifyLines: 1}, &Verify{Ran: false}, "absent", 0, false, 0},
+		{"no --count", eachConfig{verifyLines: 1}, &Verify{Ran: true, Tail: lines()}, "absent", 1, false, 0},
+		{"--measure and --count: both read", eachConfig{count: re, measure: true, verifyLines: 40}, &Verify{Ran: true, Tail: []string{"--- FAIL: A (0.25s)"}}, "|.", 1, true, 1},
+		{"--measure, timed out: counted, numbers not read", eachConfig{count: re, measure: true, verifyLines: 40}, &Verify{Ran: true, TimedOut: time.Second, Tail: []string{"--- FAIL: A (0.25s)"}}, "|.", 1, false, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			figures := c.cfg.read(c.v)
 			if got := is(c.v.Matched); got != c.matched {
 				t.Errorf("matched %s, want %s", got, c.matched)
+			}
+			if len(c.v.MatchedLines) != c.kept {
+				t.Errorf("kept %q of the matched lines, want %d", c.v.MatchedLines, c.kept)
 			}
 			if len(c.v.Tail) != c.tail {
 				t.Errorf("tail %q, want %d lines", c.v.Tail, c.tail)
@@ -694,8 +846,15 @@ func TestEachCountReport(t *testing.T) {
 	patches := func() []*eachPatch {
 		hung := ran(exitTimedOut, 90, 1, "--- FAIL: TestCache (0.00s)", "=== RUN   TestLoop")
 		hung.TimedOut = 90 * time.Second
+		hung.MatchedLines = []string{"--- FAIL: TestCache (0.00s)"}
+		// Twelve failed, ten of them kept to show (#217).
+		split := ran(1, 4.2, 12, "--- FAIL: TestSplit (0.00s)", "FAIL")
+		split.MatchedLines = []string{"--- FAIL: TestSplit (0.00s)"}
+		for i := 1; i < countLinesLimit; i++ {
+			split.MatchedLines = append(split.MatchedLines, fmt.Sprintf("    --- FAIL: TestSplit/case_%d (0.00s)", i))
+		}
 		return []*eachPatch{
-			{name: "breaks.hunk:m01-off-by-one", v: ran(1, 4.2, 3, "--- FAIL: TestSplit (0.00s)", "FAIL")},
+			{name: "breaks.hunk:m01-off-by-one", v: split},
 			{name: "breaks.hunk:m02-nil-map", v: ran(2, 0.9, 0, "panic: assignment to entry in nil map", "FAIL\texample.com/x\t0.9s")},
 			{name: "breaks.hunk:m03-swap", v: ran(0, 4.0, 0, "ok  \texample.com/x\t4.0s")},
 			{name: "breaks.hunk:m04-loop", v: hung},
@@ -750,22 +909,42 @@ func FuzzCountLines(f *testing.F) {
 		if len(lines) == 1 && lines[0] == "" {
 			lines = nil
 		}
-		n := matchingLines(re, lines)
+		n, kept := matchingLines(re, lines)
 		if n < 0 || n > len(lines) {
 			t.Fatalf("%d lines matched of %d", n, len(lines))
+		}
+		// The lines kept to show are the first that matched, as many as
+		// there were up to the limit, each a line of the output, in order,
+		// without the one carriage return its ending left (#217).
+		if len(kept) != min(n, countLinesLimit) {
+			t.Fatalf("kept %d lines of %d matched", len(kept), n)
+		}
+		next := 0
+		for _, k := range kept {
+			if !re.MatchString(k) {
+				t.Fatalf("kept %q, which the pattern does not match", k)
+			}
+			for next < len(lines) && strings.TrimSuffix(lines[next], "\r") != k {
+				next++
+			}
+			if next == len(lines) {
+				t.Fatalf("kept %q, which is not a line of the output after the one kept before it", k)
+			}
+			next++
 		}
 		// A pattern is UTF-8, so a line that is not cannot be quoted as one.
 		if len(lines) > 0 && utf8.ValidString(lines[0]) {
 			first := strings.TrimSuffix(lines[0], "\r")
-			if matchingLines(regexp.MustCompile(regexp.QuoteMeta(first)), lines) < 1 {
+			if n, _ := matchingLines(regexp.MustCompile(regexp.QuoteMeta(first)), lines); n < 1 {
 				t.Fatalf("a pattern quoting line 1, %q, matched no line", first)
 			}
 		}
 		tail = max(tail%64, 1)
 		v := &Verify{Ran: true, Tail: slices.Clone(lines)}
 		eachConfig{count: re, verifyLines: tail}.read(v)
-		if v.Matched == nil || *v.Matched != n || len(v.Tail) > tail {
-			t.Fatalf("read: matched %s, %d lines kept of %d, want %d and at most %d", is(v.Matched), len(v.Tail), len(lines), n, tail)
+		if v.Matched == nil || *v.Matched != n || len(v.Tail) > tail || !slices.Equal(v.MatchedLines, kept) {
+			t.Fatalf("read: matched %s, %d lines kept of %d, want %d and at most %d; lines %q, want %q",
+				is(v.Matched), len(v.Tail), len(lines), n, tail, v.MatchedLines, kept)
 		}
 	})
 }
