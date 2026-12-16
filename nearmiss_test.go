@@ -270,6 +270,21 @@ func TestDiagnoseGoldens(t *testing.T) {
 			old:  "nothing like this is here",
 		},
 		{
+			// #219: one character off a line of the file, so that line is
+			// named, where it differs, and both lines.
+			name: "no-anchor-near",
+			file: "//! the docs line.\nconst a = 1;\n",
+			old:  "/// the docs line.",
+		},
+		{
+			// And which line of old, where it has more than one: the second,
+			// one edit from the file's second line, where the first is two
+			// from the file's first.
+			name: "no-anchor-near-several-lines",
+			file: "alpha = compute(one)\nbeta = compute(two)\n",
+			old:  "alpha := compute(on)\nbeta = compute(twp)",
+		},
+		{
 			// The text is there, at line 1, and old's two leading lines have
 			// nowhere to go above it. Reported as "the text is not there"
 			// until 2026-09-04, about a file whose first line is one of old's.

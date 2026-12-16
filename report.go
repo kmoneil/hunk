@@ -1218,6 +1218,11 @@ type jsonNear struct {
 	// alone it would match more than once.
 	AlsoSame int `json:"also_same,omitempty"`
 	Shifted  int `json:"shifted_by_hunks,omitempty"`
+	// OldLine and Column are, for no anchor, which line of old the file's
+	// line nearest it is near and the column where they first differ (#219):
+	// line is the file's line, and span its bytes.
+	OldLine int `json:"old_line,omitempty"`
+	Column  int `json:"column,omitempty"`
 }
 
 // JSON writes one object on stdout (§4). It wins over --quiet: a caller that
@@ -1295,6 +1300,10 @@ func jsonFailureOf(f Failure) jsonFailure {
 			jf.NearMiss = &jsonNear{Cause: d.causeName(), Detail: d.Detail, Shifted: d.Shifted}
 		case DiagNoAnchor:
 			jf.NearMiss = &jsonNear{Cause: d.causeName()}
+			if d.Line > 0 {
+				jf.NearMiss.Line, jf.NearMiss.Span = d.Line, string(joinLines([][]byte{d.Theirs}))
+				jf.NearMiss.OldLine, jf.NearMiss.Column, jf.NearMiss.Shifted = d.DiffLine, d.Column, d.Shifted
+			}
 		default:
 			jf.NearMiss = &jsonNear{
 				Cause: d.causeName(), Line: d.Line,

@@ -714,6 +714,8 @@ var reportGoldens = map[string]int{
 	"report-validation-json":                          2,
 	"report-no-anchor":                                2,
 	"report-no-anchor-json":                           2,
+	"report-no-anchor-near":                           2,
+	"report-no-anchor-near-json":                      2,
 	"report-no-room":                                  2,
 	"report-no-room-json":                             2,
 	"report-span-controls":                            2,

@@ -98,8 +98,11 @@ re-read.
 It names the cause where it can: a tab against spaces, a trailing space, CRLF
 against LF, or a curly quote and a no-break space copied out of rendered
 Markdown. Where it cannot name a cause it still prints the closest span in the
-file and the first line that differs, with the column. When the text occurs too
-many times it prints every line number and suggests the count to write.
+file and the first line that differs, with the column. Where not one line of
+`old` is in the file, it names the file's line a few edits from one of them, if
+there is one, and the column where they first differ: `///` written for `//!`
+is one character, and the report says which. When the text occurs too many
+times it prints every line number and suggests the count to write.
 
 A patch sent on stdin, as a heredoc, is nowhere but in the command that sent
 it, so a refused one is kept, and the report's last line names the file:

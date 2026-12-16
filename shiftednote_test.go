@@ -48,6 +48,11 @@ var shifted = []struct {
 		"@@ old\na\n@@ new\nX\na\n", "@@ old\np\nq\nr\na\nb\n@@ new\nz\n",
 		"line 4 of your old is at line 2,", "near_miss",
 	},
+	{
+		"no anchor, a line near", "shifted-no-anchor-near", "A\nkeep this line\n",
+		"@@ old\nA\n@@ new\nB\nC\n", "@@ old\nkeep this lime\n@@ new\nz\n",
+		"Nearest, line 3, differs at column 13:", "near_miss",
+	},
 }
 
 func TestAShiftedRefusalSaysItsLinesAreShifted(t *testing.T) {
@@ -141,11 +146,13 @@ func TestAShiftedRefusalCarriesTheShiftInJSON(t *testing.T) {
 	}
 }
 
-// Every kind of diagnosis but no anchor, which prints no line, carries the note
-// when it is shifted. The kinds are read from nearmiss.go's const block, so a
-// kind added there is held to it without a row: the four that returned early
-// were each added after the note was written.
-func TestEveryDiagnosisKindButNoAnchorCarriesTheShift(t *testing.T) {
+// Every kind of diagnosis that prints a line number carries the note when it
+// is shifted: every kind, no anchor too where it names a line near old's
+// (#219), and only a no anchor with no line near prints none. The kinds are
+// read from nearmiss.go's const block, so a kind added there is held to it
+// without a row: the four that returned early were each added after the note
+// was written.
+func TestEveryDiagnosisWithALineCarriesTheShift(t *testing.T) {
 	kinds := diagKindsDeclared(t)
 	if len(kinds) < 9 {
 		t.Fatalf("read %d kinds from nearmiss.go: %v; the reader is out of date", len(kinds), kinds)
@@ -158,11 +165,17 @@ func TestEveryDiagnosisKindButNoAnchorCarriesTheShift(t *testing.T) {
 				Detail: "detail", Headline: "headline",
 			}
 			got := d.Render("  ")
-			if has := strings.Contains(got, "line numbers count against"); has != (name != "DiagNoAnchor") {
-				t.Errorf("note present %v, want %v:\n%s", has, name != "DiagNoAnchor", got)
+			if !strings.Contains(got, "line numbers count against") {
+				t.Errorf("no note:\n%s", got)
 			}
 		})
 	}
+	t.Run("no anchor, no line near", func(t *testing.T) {
+		d := &Diagnosis{Kind: DiagNoAnchor, Shifted: 1}
+		if got := d.Render("  "); strings.Contains(got, "line numbers count against") {
+			t.Errorf("a note where no line number is printed:\n%s", got)
+		}
+	})
 }
 
 // diagKindsDeclared is the DiagKind constants in nearmiss.go, in their iota order.
