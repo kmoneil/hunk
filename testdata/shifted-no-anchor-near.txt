@@ -1,0 +1,13 @@
+hunk: 1 of 2 hunks did not match; nothing was written
+
+hunk 2  f.txt  (patch line 7)
+  expected 1 occurrence, found 0
+
+  no anchor found: not one line of your old appears in the file,
+  even ignoring whitespace. Nearest, line 3, differs at column 13:
+    old:  keep this lime
+    file: keep this line
+  line numbers count against the file as the hunk before this one would have left it,
+  not as it is on disk: nothing was written.
+
+the patch is kept in $TMPDIR/hunk-patch-N.hunk, to change and resend with -f

@@ -28,7 +28,8 @@ const (
 	// differing line are reported (§7.1 step 4). This is the floor.
 	DiagClosest
 	// DiagNoAnchor: not one line of old appears in the file, even ignoring
-	// whitespace. The text is not there and no span would help.
+	// whitespace. The text is not there and no span would help, but a line a
+	// few edits from one of old's is named, where there is one (#219).
 	DiagNoAnchor
 	// DiagNoRoom: a line of old is in the file, but every place it sits is so
 	// near the top that old's earlier lines would begin above line one. §7.1
@@ -117,10 +118,14 @@ type Diagnosis struct {
 	// (DiagClosest only). DiffLine is 1-based within old, and DiagNoRoom
 	// borrows it for the line of old that matched: same meaning, a line number
 	// into old, and it is what says how far old overhangs the top of the file.
+	// DiagNoAnchor borrows all four, and Line, for the file's line nearest a
+	// line of old (#219), and OldLines is how many lines old has, to say which
+	// it was; all are zero where no line is near.
 	DiffLine int
 	Yours    []byte
 	Theirs   []byte
 	Column   int
+	OldLines int
 
 	// Lines are where each match starts (DiagTooMany, DiagOverlap and
 	// DiagMixedEndings), capped, for DiagSplitCRLF the line of each CRLF a
@@ -164,7 +169,9 @@ func Diagnose(old, file []byte, maxContext int) *Diagnosis {
 	starts, high := candidateSpans(oldLines, fileLines)
 	if len(starts) == 0 {
 		if high.file < 0 {
-			return &Diagnosis{Kind: DiagNoAnchor}
+			d := &Diagnosis{Kind: DiagNoAnchor}
+			d.setNear(oldLines, fileLines)
+			return d
 		}
 		// The one line that did match is the whole report: it is where the
 		// agent has to look, and its number is what says how far old overhangs
@@ -1406,8 +1413,20 @@ func (d *Diagnosis) Render(indent string) string {
 	switch d.Kind {
 	case DiagNoAnchor:
 		fmt.Fprintf(&b, "%sno anchor found: not one line of your old appears in the file,\n", indent)
-		fmt.Fprintf(&b, "%seven ignoring whitespace. The text is not there.\n", indent)
-		return b.String()
+		if d.Line == 0 {
+			fmt.Fprintf(&b, "%seven ignoring whitespace. The text is not there.\n", indent)
+			return b.String()
+		}
+		// The line that is nearly one of old's, which is where to look
+		// (#219). Which line of old, where it has more than one.
+		which := ""
+		if d.OldLines > 1 {
+			which = fmt.Sprintf(" from line %d of your old", d.DiffLine)
+		}
+		fmt.Fprintf(&b, "%seven ignoring whitespace. Nearest, line %d, differs%s at column %d:\n",
+			indent, d.Line, which, d.Column)
+		fmt.Fprintf(&b, "%s  old:  %s\n", indent, show(d.Yours))
+		fmt.Fprintf(&b, "%s  file: %s\n", indent, show(d.Theirs))
 
 	case DiagTooMany:
 		if len(d.Lines) > 0 {
@@ -1499,7 +1518,8 @@ func (d *Diagnosis) Render(indent string) string {
 		}
 	}
 
-	// Every case but no anchor, which prints no line, comes here.
+	// Every case but a no anchor with no line near, which prints no line
+	// number, comes here.
 	if d.Shifted > 0 {
 		which := "the hunk before this one"
 		if d.Shifted > 1 {

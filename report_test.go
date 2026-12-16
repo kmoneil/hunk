@@ -69,6 +69,14 @@ func TestReportGoldens(t *testing.T) {
 		golden(t, "report-no-anchor-json", js)
 	})
 
+	// #219: no anchor, and a line of the file one edit from old's is named.
+	t.Run("no anchor, a line near", func(t *testing.T) {
+		text, js, _ := render(t, map[string]string{"f.zig": "//! the docs line.\nconst a = 1;\n"},
+			"@@ file f.zig\n@@ old\n/// the docs line.\n@@ new\n//! the docs line, and more.\n", Options{})
+		golden(t, "report-no-anchor-near", text)
+		golden(t, "report-no-anchor-near-json", js)
+	})
+
 	// A count that missed copies, both ways it can, since 2026-10-06. Each
 	// says the true count, every copy's line, and the remedy, and neither
 	// suggests an xN.

@@ -1,0 +1,4 @@
+  no anchor found: not one line of your old appears in the file,
+  even ignoring whitespace. Nearest, line 1, differs at column 3:
+    old:  /// the docs line.
+    file: //! the docs line.
