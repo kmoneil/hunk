@@ -1,0 +1,8 @@
+go test fuzz v1
+[]byte("@@@@old\n@@@@@old \n@@@@\x03@@@@@ old\n@@o\n@@@old 0\n@@@@@@old\n@@@@@@@old\n@@@@@@@@old")
+[]byte("o")
+[]byte("0")
+[]byte("0")
+[]byte("0")
+byte('Z')
+bool(true)
