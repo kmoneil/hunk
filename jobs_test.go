@@ -314,6 +314,9 @@ else : > 'M/lost'; echo "the port is taken"; exit 1; fi`, "M", marks)
 		root, path, marks, tmp := jobsFixture(t, jobsSet)
 		code, out, errOut := runCLI(t, root, []string{"--try", alone(marks), "--timeout", "30s", "--isolated", "--jobs", "2", "--each", path}, "")
 		_, rest := copyLines(t, tmp, errOut)
+		// Without what Git for Windows' bash says of /tmp now and then on
+		// the runner, which is the shell's and not the refusal's (t186).
+		rest = withoutShellTmpWarning(rest)
 		// The refusal, then the run that failed: its command and what it
 		// printed.
 		if code != exitUsage || out != "" || !strings.HasPrefix(rest, beside+"\n\n$ if (set -C; ") || !strings.HasSuffix(rest, "\nthe port is taken\n(last 1 of 1 lines)\n") {
