@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 )
 
 // A modified file that rollback leaves alone, because something rewrote it
@@ -465,6 +467,67 @@ func markerBlock() string {
 	return b.String()
 }
 
+// withoutControls is text with every control character taken out but tab and
+// newline: C0, DEL, C1, and a lone byte 0x80 to 0x9F that is not part of a
+// UTF-8 sequence. A line that is a directive once they are gone is refused
+// under that marker, "the line would be the directive ... but for U+0003", so
+// it takes the marker as a line that begins with it does (#211, #220). Written
+// from unicode.IsControl rather than from the parser's own test, so that the
+// property does not borrow the code it checks.
+func withoutControls(text []byte) []byte {
+	out := make([]byte, 0, len(text))
+	for len(text) > 0 {
+		r, w := utf8.DecodeRune(text)
+		lone := r == utf8.RuneError && w == 1 && text[0] >= 0x80 && text[0] <= 0x9f
+		if !lone && (r == '\t' || r == '\n' || !unicode.IsControl(r)) {
+			out = append(out, text[:w]...)
+		}
+		text = text[w:]
+	}
+	return out
+}
+
+// TestWithoutControls is the property's reading of a control character, which
+// has to agree with the parser's (isControlAt) for the property to know a
+// refusal by the input.
+func TestWithoutControls(t *testing.T) {
+	for _, c := range []struct{ name, in, want string }{
+		{"no control", "@@ old\nabc", "@@ old\nabc"},
+		{"a C0 among the @s, the nightly's", "@@@@\x03@@@@@ old", "@@@@@@@@@ old"},
+		{"a form feed, the other find", "@@@@\f@@@@@ old v", "@@@@@@@@@ old v"},
+		{"tab and newline stay", "a\tb\nc", "a\tb\nc"},
+		{"a CR goes, as a control", "a\rb\r\n", "ab\n"},
+		{"DEL", "@\x7f@", "@@"},
+		{"a C1 code point", "@\xc2\x85@", "@@"},
+		{"a lone C1 byte", "@\x85@", "@@"},
+		{"a lone byte above C1 stays", "@\xa0@", "@\xa0@"},
+		{"a character whose sequence holds 0x80 stays", "@\xc4\x80@", "@\xc4\x80@"},
+		{"é stays", "caf\xc3\xa9", "caf\xc3\xa9"},
+		{"empty", "", ""},
+	} {
+		if got := string(withoutControls([]byte(c.in))); got != c.want {
+			t.Errorf("%s: withoutControls(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
+	// Each byte or character the parser calls a control, the property drops,
+	// and the rest it keeps.
+	for r := rune(0); r < 0x100; r++ {
+		s := string(r)
+		_, isCtl := isControlAt(s, 0)
+		dropped := len(withoutControls([]byte(s))) == 0
+		if r != '\t' && r != '\n' && dropped != isCtl {
+			t.Errorf("U+%04X: dropped %v, the parser's control %v", r, dropped, isCtl)
+		}
+		if r >= 0x80 {
+			b := []byte{byte(r)}
+			_, isCtl = isControlAt(string(b), 0)
+			if dropped = len(withoutControls(b)) == 0; dropped != isCtl {
+				t.Errorf("byte 0x%02X: dropped %v, the parser's control %v", r, dropped, isCtl)
+			}
+		}
+	}
+}
+
 // The replay is what refuses an undo that does not put the file back:
 // unreachable from a batch, so the file's bytes before it are changed here
 // after it validated.
@@ -602,6 +665,11 @@ func FuzzAnUndoTakesOutOnlyThePatch(f *testing.F) {
 	// nine @s, which the undo of the first quotes. Neither the file before the
 	// batch nor after it held one.
 	f.Add([]byte("@@@@@@ old\n@@@@@@@@ old\n@@ old\n@@@@ old"), []byte(" "), []byte("@"), []byte("0"), []byte(""), byte(30), true)
+	// #211 and #220, the nightly's finds: each marker to the eighth begins a
+	// line, and the ninth is in a line but for a control character among its
+	// @s, which the parser refuses as a directive with one stuck in it.
+	f.Add([]byte("@@@@old\n@@@@@old \n@@@@\x03@@@@@ old\n@@o\n@@@old 0\n@@@@@@old\n@@@@@@@old\n@@@@@@@@old"), []byte("o"), []byte("0"), []byte("0"), []byte("0"), byte('Z'), true)
+	f.Add([]byte("@@@@\f@@@@@ old v\n@@A\n@@@@old\n@@@@@old\n@@@@@@old\n@@@@@@@old\n@@@@@@@@old\n@@@old"), []byte("@"), []byte("A"), []byte("0"), []byte(""), byte(0), false)
 	f.Fuzz(func(t *testing.T, start, a, b, more, d []byte, end byte, back bool) {
 		var hunks []Hunk
 		between := start // the file as a leaves it, before back
@@ -668,8 +736,10 @@ func FuzzAnUndoTakesOutOnlyThePatch(f *testing.F) {
 			// of the file before the batch, after it, or as a leaves it, which
 			// the undo of a quotes when back has changed it since. The file
 			// before an append or a prepend is wrote without the lines it adds.
+			// A line begins with a marker once its control characters are out
+			// (#211, #220).
 			last := []byte("\n" + DefaultMarker + strings.Repeat("@", markerTries-1))
-			if !bytes.Contains(slices.Concat([]byte("\n"), start, []byte("\n"), between, []byte("\n"), wrote), last) {
+			if !bytes.Contains(withoutControls(slices.Concat([]byte("\n"), start, []byte("\n"), between, []byte("\n"), wrote)), last) {
 				t.Fatalf("no undo: %v", n.UndoErr)
 			}
 			return
