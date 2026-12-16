@@ -709,10 +709,11 @@ func TestEachWarnsOfAMistypedDelimiter(t *testing.T) {
 		}
 		var r struct{ Warnings []map[string]any }
 		must(t, json.Unmarshal([]byte(out), &r))
-		if len(r.Warnings) != 1 {
+		// The run's warning that nothing was built first (t163), then the stray.
+		if len(r.Warnings) != 2 || r.Warnings[0]["kind"] != "no_build" {
 			t.Fatalf("%s", out)
 		}
-		w := r.Warnings[0]
+		w := r.Warnings[1]
 		if w["patch"] != p1 || w["patch_line"] != 6.0 || w["path"] != "notes.txt" ||
 			w["message"] != strings.TrimSuffix(strings.TrimPrefix(warnFor(p1), "warning: "), "\n") {
 			t.Errorf("warning %v", w)

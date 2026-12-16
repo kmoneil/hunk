@@ -88,7 +88,7 @@ func TestRunsScoresAPatchByEveryRun(t *testing.T) {
 				"tried set.hunk:missed  the command exited 0 and 0 (0.0s)\n",
 			},
 			sum: "tried 3 patches and put back every file; 1 exited nonzero in each of 2 runs, " +
-				"1 exited nonzero in only some runs, 1 exited 0 in each of 2 runs (0.0s)\n",
+				"1 exited nonzero in only some runs, 1 exited 0 in each of 2 runs (0.0s)\n" + noBuildBlock,
 		},
 		{
 			name: "the same set with one run scores cached as caught, as it always did",
@@ -99,7 +99,7 @@ func TestRunsScoresAPatchByEveryRun(t *testing.T) {
 				"tried set.hunk:cached  the command exited 1 (0.0s)\n",
 				"tried set.hunk:missed  the command exited 0 (0.0s)\n",
 			},
-			sum: "tried 3 patches and put back every file; 2 exited nonzero, 1 exited 0 (0.0s)\n",
+			sum: "tried 3 patches and put back every file; 2 exited nonzero, 1 exited 0 (0.0s)\n" + noBuildBlock,
 			not: []string{"runs", "(run "},
 		},
 		{
@@ -164,7 +164,7 @@ func TestRunsScoresAPatchByEveryRun(t *testing.T) {
 			exit:  exitVerifyFailed,
 			lines: []string{"tried set.hunk:cached  the command exited 1 and 0 (0.0s); caught by 1 of 2 runs\n"},
 			sum: "tried 3 patches in a copy of the tree; 1 exited nonzero in each of 2 runs, " +
-				"1 exited nonzero in only some runs, 1 exited 0 in each of 2 runs (0.0s)\n",
+				"1 exited nonzero in only some runs, 1 exited 0 in each of 2 runs (0.0s)\n" + noBuildBlock,
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -918,7 +918,8 @@ func TestASlipUnderEach(t *testing.T) {
 		p1 + ` hunk 1 (line 2) leaves an empty line after "A" in a.txt: its new text ends in a newline and its old text does not; if that was not meant, take out the blank line under its new text`,
 		set + `:two hunk 1 (line 9) joins the next line onto its replacement in a.txt, making "Ab": its old text ends in a newline and its new text does not; if that was not meant, leave a blank line under its new text, as under its old text`,
 	}
-	if got := slipWarningsIn(errOut); strings.Join(got, "\n") != strings.Join(want, "\n") {
+	// The run's warning that nothing was built comes first (t163).
+	if got := slipWarningsIn(errOut); strings.Join(got, "\n") != strings.Join(append([]string{noBuildWarning}, want...), "\n") {
 		t.Errorf("warnings\n got %q\nwant %q", got, want)
 	}
 	if !strings.Contains(errOut, "(0.0s)\n\nwarning: ") && !strings.Contains(errOut, "s)\n\nwarning: ") {
@@ -936,13 +937,14 @@ func TestASlipUnderEach(t *testing.T) {
 			Warnings []map[string]any `json:"warnings"`
 		}
 		must(t, json.Unmarshal([]byte(out), &raw))
-		if len(r.Warnings) != 2 || len(raw.Warnings) != 2 {
+		// The run's warning that nothing was built first (t163).
+		if len(r.Warnings) != 3 || len(raw.Warnings) != 3 || raw.Warnings[0]["kind"] != "no_build" {
 			t.Fatalf("warnings: %s", out)
 		}
-		for i, w := range r.Warnings {
+		for i, w := range r.Warnings[1:] {
 			name := []string{p1, set + ":two"}[i]
-			if raw.Warnings[i]["patch"] != name || w.Message != want[i] || w.Hunk != 1 {
-				t.Errorf("warning %d = %v", i+1, raw.Warnings[i])
+			if raw.Warnings[i+1]["patch"] != name || w.Message != want[i] || w.Hunk != 1 {
+				t.Errorf("warning %d = %v", i+2, raw.Warnings[i+1])
 			}
 		}
 	})
@@ -1341,7 +1343,8 @@ func TestATakenEmptyLineGoldens(t *testing.T) {
 		if code != exitOK {
 			t.Fatalf("exit %d: %s%s", code, out, errOut)
 		}
-		want := []string{p + ` hunk 1 (line 2) takes the empty line after "A" out of s.txt: its old text ends in a newline and its new text does not, and the line after it was empty; if that was not meant, leave a blank line under its new text, as under its old text`}
+		// The run's warning that nothing was built comes first (t163).
+		want := []string{noBuildWarning, p + ` hunk 1 (line 2) takes the empty line after "A" out of s.txt: its old text ends in a newline and its new text does not, and the line after it was empty; if that was not meant, leave a blank line under its new text, as under its old text`}
 		if got := slipWarningsIn(errOut); strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Errorf("warnings\n got %q\nwant %q", got, want)
 		}

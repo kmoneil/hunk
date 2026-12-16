@@ -2,4 +2,5 @@ patches in $DIR/
 tried p.hunk  the command exited 1 (0.0s)
 tried 1 patch and put back every file; every command exited nonzero (0.0s)
 
+warning: without --build, a patch that does not compile is counted as caught, since the command exits nonzero for it as for a failing test; --build CMD tells the two apart, and --count RE counts the lines a failing test prints
 warning: $DIR/p.hunk hunk 2 (line 6) changes nothing in a.txt: its old and new text are the same; if a change was meant, write it under @@ new

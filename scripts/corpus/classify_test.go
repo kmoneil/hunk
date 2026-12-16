@@ -910,6 +910,9 @@ var reportGoldens = map[string]int{
 	"cli-no-change":      0,
 	"cli-no-change-json": 0,
 	"cli-each-no-change": 0,
+	// t163: an --each run without --build that caught a patch, followed by a
+	// warning that a catch may be a compile error, which changes no exit.
+	"cli-each-no-build": 0,
 	// #150: a report followed by a warning of an empty new that leaves the
 	// line break of the text it took, which changes no exit either.
 	"cli-slip-emptied":         0,

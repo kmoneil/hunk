@@ -651,7 +651,9 @@ patch and before the command; a patch whose build fails gets its own line,
 command is not run, and the exit is 3. Use a build that compiles the test files
 too: `go vet ./...` or `go test -run '^$' ./...`, `zig test --test-no-exec
 FILE`, `cargo test --no-run`; `go build ./...` and `cargo build` leave them
-out.
+out. A run without `--build` that caught a patch ends with a `warning:` that a
+catch may be a compile error; `--count`, the other way to tell them apart,
+leaves it out.
 
 **When the breaks are one replacement at many sites, let `hunk breaks` write
 the set**, rather than a script that prints a patch per `grep` hit:

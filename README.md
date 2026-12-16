@@ -966,6 +966,22 @@ has to compile what the tests compile: `go vet ./...` or `go test -run '^$'
 ./...`, `zig test --test-no-exec FILE`, `cargo test --no-run`. `go build
 ./...` and `cargo build` leave the test files out.
 
+Without `--build`, a run that caught a patch ends with a warning on stderr,
+after a blank line under the summary:
+
+```
+warning: without --build, a patch that does not compile is counted as caught, since the command exits nonzero for it as for a failing test; --build CMD tells the two apart, and --count RE counts the lines a failing test prints
+```
+
+It comes in any language, since a syntax error stops a Python suite before
+its first test as a compile error stops a Go one, and it does not change the
+exit. A patch's own warnings come after it. It is left out under `--count`,
+whose summary already counts a catch that matched no line, under `--measure`,
+where nothing is a catch, and from a clean run under `--quiet`, as the summary
+is. `--json` carries it first in `warnings`, with `kind` `no_build`, the
+sentence as `message`, `patch_line` 0, and `path` and `text` empty, since it is
+about the run and not a line of a patch.
+
 `--dry-run --each` is the preflight alone, one diffstat line per patch. And
 `-f` given twice is refused rather than read as the last one, which it
 silently was before `--each` existed.

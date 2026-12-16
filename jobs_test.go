@@ -361,7 +361,7 @@ func TestJobsChecksEveryCopyAfterTheLastPatch(t *testing.T) {
 	if code != exitVerifyFailed || out != "" {
 		t.Fatalf("exit %d, stdout %q; want 3 and none\n%s", code, out, errOut)
 	}
-	if want := "tried 4 patches in 2 copies of the tree; every command exited nonzero, but the command now fails with no patch applied (0.0s)\n"; !strings.HasSuffix(reTenths.ReplaceAllString(errOut, "(0.0s)"), want) {
+	if want := "tried 4 patches in 2 copies of the tree; every command exited nonzero, but the command now fails with no patch applied (0.0s)\n" + noBuildBlock; !strings.HasSuffix(reTenths.ReplaceAllString(errOut, "(0.0s)"), want) {
 		t.Errorf("stderr %q\nwant it to end %q", errOut, want)
 	}
 	if n := markerLines(t, marks+"/base"); n != 4 {

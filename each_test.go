@@ -178,6 +178,11 @@ func TestEachTriesEachPatchAlone(t *testing.T) {
 		if !ok {
 			t.Errorf("stderr does not open with the directory the names leave out (#200): %q", errOut)
 		}
+		// The warning that nothing was built (t163) comes after the lines,
+		// and is no line of the report.
+		if rest, ok = strings.CutSuffix(rest, noBuildBlock); !ok {
+			t.Errorf("stderr does not end in the warning that nothing was built (t163): %q", errOut)
+		}
 		for _, l := range strings.Split(strings.TrimRight(rest+out, "\n"), "\n") {
 			if !strings.HasPrefix(l, "tried ") {
 				t.Errorf("a report line does not start tried: %q", l)

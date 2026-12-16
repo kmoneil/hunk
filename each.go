@@ -146,6 +146,10 @@ type eachConfig struct {
 	// the first of them copied.
 	jobs   int
 	copies []copyMade
+	// noBuild is a run that caught a patch with nothing to say the patch
+	// compiled (t163), set once the patches have run: a warning says that a
+	// patch that does not compile reads as caught.
+	noBuild bool
 }
 
 // eachBase is the name of a run with no patch applied: in HUNK_PATCH under
@@ -260,6 +264,9 @@ func (ep *eachPatch) outcome() *Verify {
 // --allow-mistyped-delimiter they are warned of (#92) after all of it,
 // whatever the run's end, each under its patch's name, and always as lines to
 // come out of the patch, since --each puts every file back.
+//
+// A run that caught a patch with nothing to say it compiled warns of that
+// (t163) before any patch's warning, wherever its summary printed.
 func runEach(cfg eachConfig, tree *Tree, stdout, stderr io.Writer, interrupted *os.Signal) int {
 	var patches []*eachPatch
 	for _, name := range cfg.names {
@@ -295,9 +302,22 @@ func runEach(cfg eachConfig, tree *Tree, stdout, stderr io.Writer, interrupted *
 		ep.cut = len(cfg.heading.dir)
 	}
 	o, e := &tally{w: stdout}, &tally{w: stderr}
-	code := eachLoaded(cfg, patches, tree, o, e, interrupted)
+	var noBuild bool
+	code := eachLoaded(cfg, patches, tree, o, e, interrupted, &noBuild)
 	if !cfg.asJSON {
 		gap := o.n+e.n > 0
+		if noBuild && (code != exitOK || !cfg.quiet) {
+			// The run's own warning (t163), before its patches'. It is
+			// advice about the run, as the summary is a report of it, so
+			// --quiet keeps it out of a clean run as it does the summary:
+			// a patch's slip or stray is the patch's fault, and prints
+			// under --quiet too.
+			if gap {
+				fmt.Fprintln(stderr)
+			}
+			fmt.Fprintf(stderr, "warning: %s\n", noBuildWarning)
+			gap = false
+		}
 		for _, ep := range patches {
 			// A patch's slips (#111), from its preflight, and then its
 			// strays. Every patch is put back, so the remedy is the patch's.
@@ -313,8 +333,9 @@ func runEach(cfg eachConfig, tree *Tree, stdout, stderr io.Writer, interrupted *
 	return code
 }
 
-// eachLoaded is the run once every patch has been read and parsed.
-func eachLoaded(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io.Writer, interrupted *os.Signal) int {
+// eachLoaded is the run once every patch has been read and parsed. noBuild is
+// set where the run caught a patch with nothing to say it compiled (t163).
+func eachLoaded(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io.Writer, interrupted *os.Signal, noBuild *bool) int {
 	if bad := countLoadErrs(patches); bad > 0 {
 		return eachRefused(cfg, patches, "could not be read", exitUsage, stdout, stderr)
 	}
@@ -359,7 +380,7 @@ func eachLoaded(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr
 	if cfg.dryRun {
 		return eachDryRun(cfg, patches, stdout)
 	}
-	return eachRun(cfg, patches, tree, stdout, stderr, interrupted)
+	return eachRun(cfg, patches, tree, stdout, stderr, interrupted, noBuild)
 }
 
 // patchCount is count for a word whose plural is not an s: "1 patch",
@@ -443,7 +464,7 @@ func eachDryRun(cfg eachConfig, patches []*eachPatch, stdout io.Writer) int {
 // several copies of the tree each take the next patch as they come free, and
 // what the runs on the tree as it is do, before the first patch and after the
 // last, each copy does at the same time (jobs.go).
-func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io.Writer, interrupted *os.Signal) int {
+func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io.Writer, interrupted *os.Signal, noBuild *bool) int {
 	// One channel for the whole run: the handler goes in at the first patch's
 	// commit and stays, so a signal between patches is seen too, rather than
 	// killing hunk between two consistent states and reading as a crash.
@@ -547,6 +568,8 @@ func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io
 	o.bases = bases
 	o.seconds = time.Since(start).Seconds()
 	code := eachExit(patches, o)
+	cfg.noBuild = cfg.buildUnchecked(o)
+	*noBuild = cfg.noBuild
 	if o.sig != nil && code != exitRollbackFailed && interrupted != nil {
 		*interrupted = o.sig
 	}
@@ -1278,6 +1301,22 @@ func eachAfterClause(o eachOutcome) string {
 	return ""
 }
 
+// noBuildWarning is what a run that caught a patch without --build says
+// (t163). A break that does not compile makes the command exit nonzero as a
+// failing test does, so it reads as caught: in the field one did among 27
+// real catches, told apart only by its time. Time is no test of it, though:
+// a build cache makes a compile error as quick as a failing test.
+const noBuildWarning = "without --build, a patch that does not compile is counted as caught, since the command exits nonzero for it as for a failing test; --build CMD tells the two apart, and --count RE counts the lines a failing test prints"
+
+// buildUnchecked is whether the run warns that a catch may be a compile
+// error (t163): it caught a patch, with no --build to say it compiled and no
+// --count, whose summary already counts a catch with no line matched (#189).
+// Not under --measure, where nothing is a catch. Any language, not only a
+// compiled one's: a syntax error stops a Python suite before its first test.
+func (cfg eachConfig) buildUnchecked(o eachOutcome) bool {
+	return cfg.build == "" && cfg.count == nil && !cfg.measure && o.caught() > 0
+}
+
 // eachAfterReason is the same for --json's error, as a sentence the text
 // prints above the summary.
 func eachAfterReason(o eachOutcome) string {
@@ -1395,6 +1434,10 @@ func eachJSON(cfg eachConfig, patches []*eachPatch, bases eachBaselines, code in
 	}
 	if stopReason != "" {
 		out.Error = stopReason
+	}
+	if cfg.noBuild {
+		// The run's warning first, as the text has it (t163).
+		out.Warnings = append(out.Warnings, jsonWarning{Kind: "no_build", Message: noBuildWarning})
 	}
 	for _, ep := range patches {
 		jp := jsonEachPatch{Patch: ep.name, Base: ep.base, Round: ep.round}
