@@ -1,0 +1,9 @@
+hunk: the command exited 1 with no patch applied, so every patch would read as caught; nothing was tried
+  --- FAIL: TestTheOneThatFails
+
+$ echo '--- FAIL: TestTheOneThatFails'; i=1; while [ $i -le 8 ]; do echo "trace line $i"; i=$((i+1)); done; exit 1
+trace line 5
+trace line 6
+trace line 7
+trace line 8
+(last 4 of 9 lines)

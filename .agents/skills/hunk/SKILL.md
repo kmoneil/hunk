@@ -625,11 +625,13 @@ rather than writing each patch's output to a file and looping `grep -c` over
 the files: `--count '^ *--- FAIL'` for `go test`. Each patch's line ends `3
 lines matched`, counted over its whole output and not the tail, and the first
 10 of those lines print under it: which test caught the break, the one written
-for it or another. `--json` has `matched` and `matched_lines` on each patch, so
-no wrapper that keeps the output and greps it is needed. A catch with `0 lines
-matched` was stopped by something other than a failing test, a panic or a
-compile error that a missing `--build` let through, and the summary counts
-those: read their output. The exit does not change.
+for it or another. They print as well where the command fails with no patch
+applied: that test fails, or is flaky, without a break. `--json` has `matched`
+and `matched_lines` on each patch, so no wrapper that keeps the output and
+greps it is needed. A catch with `0 lines matched` was stopped by something
+other than a failing test, a panic or a compile error that a missing `--build`
+let through, and the summary counts those: read their output. The exit does
+not change.
 
 **When the build caches a step's result, add `--runs N`**, rather than a
 command that runs the suite twice and inverts its exit. A cached step can fail

@@ -209,7 +209,9 @@ FLAGS
                         tests a break failed, with '^ *--- FAIL' for go test.
                         The first 10 lines it matched print under the line,
                         then "(and N more)", and in --json as matched_lines:
-                        which tests caught the break.
+                        which tests caught the break. They print too where a
+                        run with no patch applied fails, above its output:
+                        which test fails without a break.
                         Every line the command printed is read, not only the
                         --verify-lines tail, a CR at a line's end left off. A
                         command that exited nonzero with no line matched was

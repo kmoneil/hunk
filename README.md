@@ -863,7 +863,14 @@ tried 2 patches and put back every file; every command exited nonzero, 1 with no
 ```
 
 The first 10 lines it matched are shown, then `(and 12 more)`; under `--runs`,
-each run's under its number.
+each run's under its number. A run with no patch applied that fails, before the
+first patch or after the last, shows them too, above its output, so the test
+that failed is named even where `--verify-lines` cuts it off:
+
+```
+hunk: the command exited 1 with no patch applied, so every patch would read as caught; nothing was tried
+  --- FAIL: TestSplit (0.00s)
+```
 
 A break whose command exited nonzero with no line matched was stopped by
 something other than what the pattern names, a panic or a harness that gave
