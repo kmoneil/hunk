@@ -1699,9 +1699,10 @@ deliberate change to a contract, not a test that needs regenerating.
 
 All seven directives work, with fifteen flags.
 
-Linux, macOS and Windows are tested. CI runs the suite on all three and a merge
-is blocked unless it passes on every one, along with the dependency, network,
-vulnerability and binary-size gates.
+Linux, macOS and Windows are tested. CI runs the suite on Linux and Windows, and
+a merge is blocked unless it passes on both, along with the dependency, network,
+vulnerability and binary-size gates. On macOS the suite runs before each commit,
+on a Mac, and not in CI while GitHub is short of macOS runners.
 
 Windows carries one caveat, said out loud because a green check should not
 claim more than it checked. The file-mode assertions and the tests that force a
