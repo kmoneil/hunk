@@ -946,8 +946,10 @@ var reportGoldens = map[string]int{
 	"cli-each-break-set-one-name-twice": 1,
 	"cli-each-break-set-content-above":  1,
 	"cli-each-break-set-nothing-in-it":  1,
-	"cli-parse-patch-heading":           1,
-	"cli-parse-patch-heading-json":      1,
+	// #231: a FILE:NAME argument whose file has no patch of that name.
+	"cli-each-no-patch-of-that-name": 1,
+	"cli-parse-patch-heading":        1,
+	"cli-parse-patch-heading-json":   1,
 }
 
 // The classifier reads hunk's diagnostics, and SPEC §8.1 says "a reworded

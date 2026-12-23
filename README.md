@@ -806,6 +806,18 @@ one name, content above the first heading, a heading with nothing under it.
 Only `--each` reads the heading, and a plain apply of a file holding one is
 refused, exit 1, so a break set is never applied whole by accident.
 
+To try some of a set and not all of it, name them as the lines do:
+
+```sh
+hunk --try 'go test ./...' --each breaks.hunk:m07-off-by-one breaks.hunk:m12-nil-map
+```
+
+Only those are read as patches, matched and tried, so a fault in another of
+the set's patches does not stop the run, though one in its headings does. A
+name the set does not have is refused, exit 1, nothing tried, with the names it
+has; so is a patch given both by its name and with the whole of its file. A
+file whose own name has a colon in it is still that file.
+
 A set kept outside the tree, in a directory `mktemp -d` made, is named by an
 absolute path, and the part of each line that tells one patch from another
 would come after it. So where every patch was given by an absolute path and
