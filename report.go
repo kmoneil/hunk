@@ -1105,6 +1105,9 @@ type jsonEachPatch struct {
 	Patch string `json:"patch"`
 	Base  bool   `json:"base,omitempty"`
 	Round int    `json:"round,omitempty"`
+	// Stale is a patch --skip-stale left out of the run (#229): it would not
+	// apply, and why is in the report's failures under its name.
+	Stale bool `json:"stale,omitempty"`
 	// Runs is every run of the patch's command under --runs (#198); the
 	// fields beside it are the run that decides: the first that exited 0,
 	// or else the last.

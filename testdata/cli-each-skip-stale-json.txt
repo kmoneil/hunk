@@ -1,0 +1,43 @@
+{
+  "ok": false,
+  "exit": 3,
+  "each": {
+    "command": "grep -q alpha a.txt && grep -q beta b.txt",
+    "count": "x",
+    "patches": [
+      {
+        "patch": "set.hunk:caught",
+        "ran": false,
+        "hunks": 1,
+        "added": 1,
+        "removed": 1
+      },
+      {
+        "patch": "set.hunk:gone",
+        "stale": true,
+        "ran": false
+      },
+      {
+        "patch": "set.hunk:missed",
+        "ran": false,
+        "hunks": 1,
+        "added": 1,
+        "removed": 1
+      }
+    ]
+  },
+  "failures": [
+    {
+      "patch": "set.hunk:gone",
+      "hunk": 1,
+      "path": "a.txt",
+      "patch_line": 9,
+      "expected": 1,
+      "found": 0,
+      "near_miss": {
+        "cause": "no anchor"
+      }
+    }
+  ],
+  "dry_run": true
+}

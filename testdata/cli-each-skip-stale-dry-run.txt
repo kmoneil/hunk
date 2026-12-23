@@ -1,0 +1,12 @@
+patches in $DIR/
+stale set.hunk:gone    would not apply, not tried
+
+hunk 1  a.txt  (patch line 9)
+  expected 1 occurrence, found 0
+
+  no anchor found: not one line of your old appears in the file,
+  even ignoring whitespace. The text is not there.
+
+set.hunk:caught  1 hunk, +1 -1
+set.hunk:missed  1 hunk, +1 -1
+2 patches would apply, 2 hunks, +2 -2, 1 stale and not tried (dry run: nothing written, command not run)

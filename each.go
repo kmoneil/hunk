@@ -87,6 +87,7 @@ import (
 	"os"
 	"os/signal"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -141,6 +142,11 @@ type eachConfig struct {
 	// runs is --runs (#198), 1 unless given: how many times the command runs
 	// with no patch applied, before and after, and under each patch.
 	runs int
+	// skipStale is --skip-stale (#229): the patches that would not apply are
+	// left out, in stale, rather than refusing the run. all is every patch in
+	// the order given, for --json; both are nil where none was left out.
+	skipStale  bool
+	stale, all []*eachPatch
 	// jobs is --jobs (#207), 1 unless given: how many copies of the tree an
 	// --isolated run tries patches in at once. copies is every copy made,
 	// the first of them copied.
@@ -342,6 +348,16 @@ func eachLoaded(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr
 			}
 		}
 	}
+	if bad > 0 && cfg.skipStale {
+		if live, stale, ok := splitStale(patches); ok {
+			cfg.all, cfg.stale, patches, bad = patches, stale, live, 0
+			if !cfg.asJSON || !cfg.dryRun {
+				// A --json run streams its lines to stderr as any does; its
+				// dry run prints the object alone.
+				writeStale(cfg, eachNameWidth(cfg.all), stderr)
+			}
+		}
+	}
 	if bad > 0 {
 		// The wording tracks the exit one to one, which is what lets a reader,
 		// scripts/corpus among them, read the code off the text: "could not
@@ -410,11 +426,15 @@ func eachRefused(cfg eachConfig, patches []*eachPatch, what string, code int, st
 // eachDryRun is the preflight alone: one line per patch with its diffstat, as
 // --dry-run prints nothing but what would happen.
 func eachDryRun(cfg eachConfig, patches []*eachPatch, stdout io.Writer) int {
+	code := exitOK
+	if len(cfg.stale) > 0 {
+		code = exitVerifyFailed
+	}
 	if cfg.asJSON {
-		return eachJSON(cfg, patches, eachBaselines{}, exitOK, "", stdout, io.Discard)
+		return eachJSON(cfg, patches, eachBaselines{}, code, "", stdout, io.Discard)
 	}
 	if cfg.quiet {
-		return exitOK
+		return code
 	}
 	width := eachNameWidth(patches)
 	hunks, added, removed := 0, 0, 0
@@ -430,9 +450,9 @@ func eachDryRun(cfg eachConfig, patches []*eachPatch, stdout io.Writer) int {
 	if cfg.build != "" {
 		ran = "build and command"
 	}
-	fmt.Fprintf(stdout, "%s would apply, %s, +%d -%d (dry run: nothing written, %s not run)\n",
-		patchCount(len(patches)), count(hunks, "hunk"), added, removed, ran)
-	return exitOK
+	fmt.Fprintf(stdout, "%s would apply, %s, +%d -%d%s (dry run: nothing written, %s not run)\n",
+		patchCount(len(patches)), count(hunks, "hunk"), added, removed, eachOutcome{stale: len(cfg.stale)}.staleClause(), ran)
+	return code
 }
 
 // eachRun is the loop: each patch applied alone, the command run, every file
@@ -522,7 +542,7 @@ func eachRun(cfg eachConfig, patches []*eachPatch, tree *Tree, stdout, stderr io
 	if early != nil {
 		o.stopAt, o.sig = 0, early
 	}
-	o.inCopy, o.measure = cfg.inCopy, cfg.measure
+	o.inCopy, o.measure, o.stale = cfg.inCopy, cfg.measure, len(cfg.stale)
 	if cfg.inCopy {
 		o.copies = len(workers)
 	}
@@ -980,6 +1000,7 @@ type eachOutcome struct {
 	inCopy                 bool              // the run was in a copy of the tree, under --isolated (#130)
 	copies                 int               // how many copies it was in, under --jobs more than one (#207)
 	measure                bool              // --measure: no run is a catch (#154)
+	stale                  int               // patches --skip-stale left out (#229)
 }
 
 // caught is how many patches the command caught: tried, and neither passed,
@@ -1007,11 +1028,12 @@ func eachExit(patches []*eachPatch, o eachOutcome) int {
 	case o.afterErr != nil:
 		// As the same failure before the first patch is: I/O.
 		return exitIO
-	case o.timeouts > 0 || o.notBuilt > 0 || o.partial > 0 || (o.zeros > 0 && !o.measure):
+	case o.timeouts > 0 || o.notBuilt > 0 || o.partial > 0 || o.stale > 0 || (o.zeros > 0 && !o.measure):
 		// As a verify that went against the caller exits: the tree is back in
 		// place, and the verdict is the news (§4.3). A patch that did not
 		// build was shown nothing, so it is not a catch either, and nor is
-		// one that some of its runs passed (#198). Under --measure a
+		// one that some of its runs passed (#198), or that was stale and left
+		// out (#229). Under --measure a
 		// command's status is no verdict, but a run that timed out or did not
 		// build is a measurement missing (#154).
 		return exitVerifyFailed
@@ -1088,13 +1110,13 @@ func writeEachEnd(cfg eachConfig, patches []*eachPatch, o eachOutcome, code int,
 		if n := len(eachNotTried(patches)); n > 0 {
 			fmt.Fprintf(w, "; %s not tried", count(n, "run"))
 		}
-		fmt.Fprintln(w)
+		fmt.Fprintln(w, o.staleClause())
 	case o.stopAt >= 0:
 		fmt.Fprintf(w, "tried %d of %s; %s", o.tried, patchCount(len(patches)), eachStopClause(patches, o))
 		if n := len(eachNotTried(patches)); n > 0 {
 			fmt.Fprintf(w, "; %s not tried", patchCount(n))
 		}
-		fmt.Fprintln(w)
+		fmt.Fprintln(w, o.staleClause())
 	case o.measure:
 		// Every entry ran in every round: the patches are what is left of a
 		// round once base is taken out.
@@ -1106,10 +1128,10 @@ func writeEachEnd(cfg eachConfig, patches []*eachPatch, o eachOutcome, code int,
 			cfg.heading.write(w)
 			cfg.table.write(w)
 		}
-		fmt.Fprintf(w, "tried %s %s; %s (%.1fs)\n", what, where, measureVerdict(o), o.seconds)
+		fmt.Fprintf(w, "tried %s %s; %s%s (%.1fs)\n", what, where, measureVerdict(o), o.staleClause(), o.seconds)
 	default:
-		fmt.Fprintf(w, "tried %s %s; %s%s (%.1fs)\n",
-			patchCount(o.tried), where, eachVerdict(o.tried, o.zeros, o.timeouts, o.notBuilt, o.unmatched, o.partial, cfg.runs), eachAfterClause(o), o.seconds)
+		fmt.Fprintf(w, "tried %s %s; %s%s%s (%.1fs)\n",
+			patchCount(o.tried), where, eachVerdict(o.tried, o.zeros, o.timeouts, o.notBuilt, o.unmatched, o.partial, cfg.runs), o.staleClause(), eachAfterClause(o), o.seconds)
 	}
 }
 
@@ -1425,8 +1447,8 @@ func eachJSON(cfg eachConfig, patches []*eachPatch, bases eachBaselines, code in
 		// The run's warning first, as the text has it (t163).
 		out.Warnings = append(out.Warnings, jsonWarning{Kind: "no_build", Message: noBuildWarning})
 	}
-	for _, ep := range patches {
-		jp := jsonEachPatch{Patch: ep.name, Base: ep.base, Round: ep.round}
+	for _, ep := range cfg.entries(patches) {
+		jp := jsonEachPatch{Patch: ep.name, Base: ep.base, Round: ep.round, Stale: slices.Contains(cfg.stale, ep)}
 		switch {
 		case ep.loadErr != nil:
 			jp.Error = ep.loadErr.Error()
