@@ -65,18 +65,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Three operating systems, because this tool's whole job is filesystem
-        # work and the parts most likely to diverge are the parts it relies on:
+        # More than one operating system, because this tool's whole job is
+        # filesystem work and the parts most likely to diverge are the parts it
+        # relies on:
         # os.Root confinement, symlink resolution, file modes, O_EXCL temp
         # creation and rename(2). The suite tests those against a real
         # filesystem rather than a mock, on purpose, which is exactly what
         # makes running it somewhere else worth the minutes.
         #
-        # macOS and Windows are not required checks yet. The README said they
-        # were untested and this is how that stops being true; whichever of
-        # them goes green becomes required, and whichever does not gets an
-        # issue rather than a quiet exclusion.
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS is left out while GitHub is short of macOS arm64 runners: of
+        # the 24 macOS jobs up to 2026-12-23, 10 were cancelled without ever
+        # getting one, and each marked its whole run as failed. The pre-commit
+        # hook runs the suite on a Mac before each commit, without -race. Put
+        # macos-latest back here, and "test (macos-latest)" back in the main
+        # ruleset's required checks, once jobs on it start again.
+        # os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
