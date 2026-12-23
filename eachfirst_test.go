@@ -131,10 +131,10 @@ func TestTryFirst(t *testing.T) {
 	t.Run("HUNK_PATCH and HUNK_ROUND are its own run's", func(t *testing.T) {
 		root, patches := eachFixture(t)
 		mark := pidFile(t, "env")
-		runCLI(t, root, []string{"--runs", "2", "--count", "FAIL", "--try", saysAll, "--try-first", `echo "${HUNK_PATCH##*[/\\]} $HUNK_ROUND" >> '` + mark + "'; " + catchesAlpha, "--each", patches[0]}, "")
+		runCLI(t, root, []string{"--runs", "2", "--count", "FAIL", "--try", saysAll, "--try-first", `echo "$HUNK_PATCH $HUNK_ROUND" >> '` + mark + "'; " + catchesAlpha, "--each", patches[0]}, "")
 		b, err := os.ReadFile(filepath.FromSlash(mark))
 		must(t, err)
-		if want := "base 1\nbase 2\n01-alpha.hunk 1\n01-alpha.hunk 2\nbase 1\nbase 2\n"; string(b) != want {
+		if want := "base 1\nbase 2\n" + patches[0] + " 1\n" + patches[0] + " 2\nbase 1\nbase 2\n"; string(b) != want {
 			t.Errorf("got\n%swant\n%s", b, want)
 		}
 	})
