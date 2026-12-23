@@ -595,6 +595,13 @@ nothing under it) refuses the lot before the first try. Only `--each` reads
 the heading; a plain apply of a file holding one is refused, so a break set is
 never applied whole.
 
+**When a kept break set has gone stale, add `--skip-stale`**, rather than
+cutting patches out of the file: the ones that no longer apply are listed with
+why, the rest are tried, and the exit is 3 at best, since the ones left out
+were shown nothing. Without it one such patch refuses the run at exit 2, which
+is what you want of a set just written. `--dry-run --try true --each set.hunk`
+checks a kept set without running anything.
+
 **The command has to pass with no patch applied.** `--each` runs it once on the
 tree as it is first, and one that fails there refuses the run, exit 1, nothing
 tried, with its output: every patch would have read as caught. That is what

@@ -201,11 +201,19 @@ FLAGS
                         exited nonzero, 3 when one exited 0 or timed out,
                         which in a deliberate-break run means the suite missed
                         a break or hung on it, or a patch did not build under
-                        --build. --timeout applies to each command separately.
+                        --build, or was left out under --skip-stale. --timeout
+                        applies to each command separately.
                         Each run's --build and command get HUNK_PATCH, the
                         patch's name, or base for a run with no patch applied,
                         and HUNK_ROUND, its round, 1 outside --measure, in
                         their environment. A patch file named base is refused.
+  --skip-stale          With --try --each: list the patches that would not
+                        apply, with why, and try the rest, rather than refuse
+                        the run: for a break set tried again after the code
+                        moved on. The exit is then 3 at best, never 0, since
+                        those patches were shown nothing. A patch that cannot
+                        be read, a path out of --root, and a set with none
+                        left to try still refuse the run.
   --count RE            With --try --each: count the lines of each command's
                         output that match RE, a Go regexp, and put the number
                         on its line, "2 lines matched", and in --json: how many
@@ -355,10 +363,10 @@ change and resend with -f.
 Under --try the exit is the command's own status, 124 for a --timeout. Under
 --try --each it is the run's, and a command's status never passes through: 0
 when every patch was tried and put back and every command exited nonzero, 3
-when a command exited 0 or timed out or a patch did not build, and the table's
-own codes where the run refused or stopped. Under --measure it is 0 when every
-run ran to its end, whatever it exited, and 3 when one timed out or did not
-build.
+when a command exited 0 or timed out or a patch did not build or was left out
+as stale, and the table's own codes where the run refused or stopped. Under
+--measure it is 0 when every run ran to its end, whatever it exited, and 3 when
+one timed out or did not build, or a patch was left out as stale.
 
 SIGINT, SIGTERM or SIGHUP while the --verify or --try command runs ends the
 command and everything it started, puts the batch back, and then ends hunk by
@@ -443,6 +451,7 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 		isolated     = fs.Bool("isolated", false, "")
 		tracked      = fs.Bool("isolated-tracked", false, "")
 		jobs         = fs.Int("jobs", 1, "")
+		skipStale    = fs.Bool("skip-stale", false, "")
 		inverseTo    = fs.String("inverse-to", "", "")
 		verifyFormat = fs.Bool("verify-may-format", false, "")
 		verifyLines  = fs.Int("verify-lines", 40, "")
@@ -627,6 +636,11 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 		return fail(exitUsage, errors.New("--runs and --measure cannot both be set; --rounds repeats a --measure run"), "")
 	case *runs < 1:
 		return fail(exitUsage, fmt.Errorf("--runs must be at least 1, not %d", *runs), "")
+	}
+	// --skip-stale leaves patches out of a run of several (#229): one patch
+	// that would not apply is all there is of any other run.
+	if *skipStale && !*each {
+		return fail(exitUsage, errors.New("--skip-stale leaves the patches that would not apply out of a --try CMD --each run, and does nothing without --each"), "")
 	}
 	// --count counts the lines of each run's output that match it (#189), and
 	// only --each has runs whose counts tell one patch from another.
@@ -872,7 +886,7 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 			timeout: timeout, verifyLines: *verifyLines, everyTail: linesGiven, verifyFormat: *verifyFormat,
 			dryRun: *dryRun, asJSON: *asJSON, quiet: *quiet, isolated: *isolated, links: beside, listed: listed, letGo: unlock,
 			measure: *measure, rounds: *rounds, count: counter, rootArgs: rootArgs(*root, *allowOutside), runs: *runs,
-			jobs: *jobs,
+			jobs: *jobs, skipStale: *skipStale,
 		}, tree, stdout, stderr, interrupted)
 	}
 

@@ -172,7 +172,7 @@ var (
 	reEachInterrupted = regexp.MustCompile(`(?m)^tried \d+ of \d+ (?:patch(?:es)?|runs?); interrupted by (SIG[A-Z]+)`)
 	reEachDrift       = regexp.MustCompile(`(?m)^hunk: .* no longer applies; the preflight matched every patch`)
 	reEachRefused     = regexp.MustCompile(`(?m)^hunk: (?:\d+ of )?\d+ patch(?:es)? (could not be read|would not apply|could not be checked); nothing was tried`)
-	reEachDryRun      = regexp.MustCompile(`(?m)^\d+ patch(?:es)? would apply, `)
+	reEachDryRun      = regexp.MustCompile(`(?m)^\d+ patch(?:es)? would apply, .*$`)
 	// --build's refusal, from 2026-10-15: a build that fails on the tree as
 	// it is, before the first patch, is exit 1, nothing tried. A patch whose
 	// build fails is a line, and the summary's "did not build" is 3. The
@@ -435,7 +435,7 @@ func HunkExit(cmd, result string) int {
 		return 5
 	}
 	if m := reMeasureVerdict.FindStringSubmatch(result); m != nil {
-		if strings.Contains(m[1], "timed out") || strings.Contains(m[1], "did not build") {
+		if strings.Contains(m[1], "timed out") || strings.Contains(m[1], "did not build") || strings.Contains(m[1], " stale and not tried") {
 			return 3
 		}
 		return ExitOK
@@ -448,7 +448,7 @@ func HunkExit(cmd, result string) int {
 			return 5
 		}
 		if strings.Contains(m[1], "exited 0") || strings.Contains(m[1], "timed out") || strings.Contains(m[1], "did not build") ||
-			strings.Contains(m[1], " now fails with no patch applied") {
+			strings.Contains(m[1], " now fails with no patch applied") || strings.Contains(m[1], " stale and not tried") {
 			return 3
 		}
 		return ExitOK
@@ -465,7 +465,11 @@ func HunkExit(cmd, result string) int {
 		}
 		return 5
 	}
-	if reEachDryRun.MatchString(result) {
+	if m := reEachDryRun.FindString(result); m != "" {
+		// --skip-stale (#229), from 2026-12-23: 3 where a patch was left out.
+		if strings.Contains(m, " stale and not tried") {
+			return 3
+		}
 		return ExitOK
 	}
 

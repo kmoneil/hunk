@@ -943,11 +943,36 @@ cannot start, a signal. Patches the stop left untried are listed as not tried.
 
 The exit is the run's, never a command's: 0 when every patch was tried and
 put back and every command exited nonzero; 3, as a verify whose verdict went
-against you, when a command exited 0 or timed out, or the command failed with
+against you, when a command exited 0 or timed out, a patch was left out as
+stale (`--skip-stale`, below), or the command failed with
 no patch applied after the last patch; 1, 2, 5 or 6 when the run refused or
 stopped; 4 when a file was not put back. In `--json` the run is an
 `each` object, one entry per patch, so a script reads `each.patches` rather
 than the lines.
+
+A set that is kept goes stale: the code moves on, and some of its patches no
+longer apply. That refuses the run, exit 2, as a typo in a new set should. Give
+`--skip-stale` to try the rest: each patch that would not apply is listed
+first, with why, and the summary counts them.
+
+```
+stale breaks.hunk:m07-off-by-one  would not apply, not tried
+
+hunk 1  src/split.go  (patch line 61)
+  expected 1 occurrence, found 0
+
+  no anchor found: not one line of your old appears in the file,
+  even ignoring whitespace. The text is not there.
+
+tried breaks.hunk:m01-nil-map     the command exited 1 (4.2s)
+tried 1 patch and put back every file; every command exited nonzero, 1 stale and not tried (4.4s)
+```
+
+The exit is then 3 at best and never 0, since a patch left out was shown
+nothing. In `--json` its entry in `each.patches` has `"stale": true`, and why is
+in `failures` under its name. A patch that cannot be read, a path out of the
+root and a set with nothing left to try refuse the run all the same.
+`--dry-run --skip-stale` checks a kept set and runs nothing.
 
 **A break that does not compile reads as caught.** Zig and Go exit 1 for a
 compile error as for a failing test, and deleting one line easily leaves an
@@ -1388,7 +1413,8 @@ Under `--try` the exit is the command's own status instead, 124 if
 signal during the command dies of that signal once the batch is back (130, 143,
 129). Under `--try --each` it is the run's, never a command's: 0 when every
 patch was tried and put back and every command exited nonzero, 3 when a
-command exited 0 or timed out or, under `--build`, a patch did not build, 4
+command exited 0 or timed out or, under `--build`, a patch did not build or,
+under `--skip-stale`, one was left out, 4
 when a file was not put back, the table's codes when the run refused or
 stopped, 1 among them when the build or the command failed before the first
 patch. Under `--isolated` the tree is never written, so no code means it is

@@ -100,11 +100,19 @@ FLAGS
                         exited nonzero, 3 when one exited 0 or timed out,
                         which in a deliberate-break run means the suite missed
                         a break or hung on it, or a patch did not build under
-                        --build. --timeout applies to each command separately.
+                        --build, or was left out under --skip-stale. --timeout
+                        applies to each command separately.
                         Each run's --build and command get HUNK_PATCH, the
                         patch's name, or base for a run with no patch applied,
                         and HUNK_ROUND, its round, 1 outside --measure, in
                         their environment. A patch file named base is refused.
+  --skip-stale          With --try --each: list the patches that would not
+                        apply, with why, and try the rest, rather than refuse
+                        the run: for a break set tried again after the code
+                        moved on. The exit is then 3 at best, never 0, since
+                        those patches were shown nothing. A patch that cannot
+                        be read, a path out of --root, and a set with none
+                        left to try still refuse the run.
   --count RE            With --try --each: count the lines of each command's
                         output that match RE, a Go regexp, and put the number
                         on its line, "2 lines matched", and in --json: how many
@@ -254,10 +262,10 @@ change and resend with -f.
 Under --try the exit is the command's own status, 124 for a --timeout. Under
 --try --each it is the run's, and a command's status never passes through: 0
 when every patch was tried and put back and every command exited nonzero, 3
-when a command exited 0 or timed out or a patch did not build, and the table's
-own codes where the run refused or stopped. Under --measure it is 0 when every
-run ran to its end, whatever it exited, and 3 when one timed out or did not
-build.
+when a command exited 0 or timed out or a patch did not build or was left out
+as stale, and the table's own codes where the run refused or stopped. Under
+--measure it is 0 when every run ran to its end, whatever it exited, and 3 when
+one timed out or did not build, or a patch was left out as stale.
 
 SIGINT, SIGTERM or SIGHUP while the --verify or --try command runs ends the
 command and everything it started, puts the batch back, and then ends hunk by

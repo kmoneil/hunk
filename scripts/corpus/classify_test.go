@@ -591,6 +591,14 @@ func TestHunkExit(t *testing.T) {
 			"hunk: the command timed out after 90s with no patch applied, so every patch would read as timed out; nothing was tried\n\n$ x\n", 1,
 		},
 		{
+			"--each --skip-stale: every one tried was caught, one was left out", "hunk --skip-stale --try x --each s.hunk",
+			"stale s.hunk:b  would not apply, not tried\n\nhunk 1  a.txt  (patch line 9)\n  expected 1 occurrence, found 0\n\ntried s.hunk:a  the command exited 1 (0.1s)\ntried 1 patch and put back every file; every command exited nonzero, 1 stale and not tried (0.1s)\n", 3,
+		},
+		{
+			"--each --skip-stale --measure: one was left out", "hunk --skip-stale --measure --try x --each s.hunk",
+			"tried base and 1 patch and put back every file; every command exited 0, 1 stale and not tried (0.1s)\n", 3,
+		},
+		{
 			"--each refused: the command could not start with no patch applied", "hunk --try x --each a.hunk",
 			"hunk: could not run the --try command: fork/exec /bin/sh: exec format error; nothing was tried\n", 5,
 		},
@@ -948,8 +956,12 @@ var reportGoldens = map[string]int{
 	"cli-each-break-set-nothing-in-it":  1,
 	// #231: a FILE:NAME argument whose file has no patch of that name.
 	"cli-each-no-patch-of-that-name": 1,
-	"cli-parse-patch-heading":        1,
-	"cli-parse-patch-heading-json":   1,
+	// #229: --skip-stale with one patch of three left out.
+	"cli-each-skip-stale":          3,
+	"cli-each-skip-stale-dry-run":  3,
+	"cli-each-skip-stale-json":     3,
+	"cli-parse-patch-heading":      1,
+	"cli-parse-patch-heading-json": 1,
 }
 
 // The classifier reads hunk's diagnostics, and SPEC §8.1 says "a reworded

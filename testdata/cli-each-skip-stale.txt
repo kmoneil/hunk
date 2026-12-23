@@ -1,0 +1,14 @@
+patches in $DIR/
+stale set.hunk:gone    would not apply, not tried
+
+hunk 1  a.txt  (patch line 9)
+  expected 1 occurrence, found 0
+
+  no anchor found: not one line of your old appears in the file,
+  even ignoring whitespace. The text is not there.
+
+tried set.hunk:caught  the command exited 1 (0.0s), 0 lines matched
+tried set.hunk:missed  the command exited 0 (0.0s), 0 lines matched
+
+$ grep -q alpha a.txt && grep -q beta b.txt
+tried 2 patches and put back every file; 1 exited nonzero, 1 with no line matched, 1 exited 0, 1 stale and not tried (0.0s)
