@@ -257,7 +257,8 @@ func (ep *eachPatch) outcome() *Verify {
 // A file may hold several patches, a "@@ patch NAME" heading each (#100).
 // Each is its own patch of the run, named file:NAME, and a fault in the
 // headings refuses the lot as a patch that does not parse does, named by the
-// combined file's own line.
+// combined file's own line. An argument file:NAME is that one of them (#231),
+// and the others are not parsed.
 //
 // A patch with lines that look like a mistyped delimiter is refused with the
 // patches that do not parse (#97), so nothing is tried. Under
@@ -268,36 +269,11 @@ func (ep *eachPatch) outcome() *Verify {
 // A run that caught a patch with nothing to say it compiled warns of that
 // (t163) before any patch's warning, wherever its summary printed.
 func runEach(cfg eachConfig, tree *Tree, stdout, stderr io.Writer, interrupted *os.Signal) int {
-	var patches []*eachPatch
-	for _, name := range cfg.names {
-		src, err := os.ReadFile(name)
-		if err != nil {
-			patches = append(patches, &eachPatch{name: name, loadErr: err})
-			continue
-		}
-		secs, err := splitPatchSet(src, cfg.marker)
-		if err != nil {
-			patches = append(patches, &eachPatch{name: name, loadErr: err})
-			continue
-		}
-		for _, sec := range secs {
-			ep := &eachPatch{name: sec.shown(name)}
-			patches = append(patches, ep)
-			p, err := Parse(sec.src, cfg.marker)
-			if err = sec.renumber(p, err); err != nil {
-				ep.loadErr = err
-				continue
-			}
-			if len(p.Strays) > 0 && !cfg.allowStrays {
-				ep.loadErr = &MistypedDelimiters{Strays: p.Strays}
-				continue
-			}
-			ep.p = p
-		}
-	}
+	patches, files := readEach(cfg)
 	// The directory every patch shares, said once and left out of each
-	// name in the lines (#200).
-	cfg.heading = &heading{dir: sharedDir(cfg.names)}
+	// name in the lines (#200): the files', since a patch's name may have a
+	// separator in it.
+	cfg.heading = &heading{dir: sharedDir(files)}
 	for _, ep := range patches {
 		ep.cut = len(cfg.heading.dir)
 	}

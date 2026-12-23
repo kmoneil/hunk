@@ -186,8 +186,11 @@ FLAGS
                         scores would be the filter's.
                         A file may hold several patches, one "@@ patch NAME"
                         heading each; every patch is tried alone, its line
-                        named FILE:NAME. Only --each reads the heading: a
-                        single run given one is refused, exit 1.
+                        named FILE:NAME. That name as an argument tries that
+                        patch and not the others: --each set.hunk:m01. A name
+                        the file does not have is refused, exit 1. Only --each
+                        reads the heading: a single run given one is refused,
+                        exit 1.
                         Patches given by absolute paths in one directory are
                         named without it in the lines, which say it once
                         first: "patches in DIR/". --json and HUNK_PATCH keep

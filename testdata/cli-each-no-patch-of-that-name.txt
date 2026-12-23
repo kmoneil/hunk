@@ -1,0 +1,3 @@
+hunk: 1 patch could not be read; nothing was tried
+
+set.hunk:m02: the set has no patch named "m02"; it has m01, src/b.go:12 and broken
