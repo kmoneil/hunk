@@ -417,7 +417,7 @@ func TestEachVerdictUnderRuns(t *testing.T) {
 		{4, 0, 1, 1, 0, 1, 2, "1 exited nonzero in each of 2 runs, 1 exited nonzero in only some runs, 1 timed out, 1 did not build"},
 		{2, 1, 0, 0, 0, 0, 1, "1 exited nonzero, 1 exited 0"},
 	} {
-		if got := eachVerdict(c.tried, c.zeros, c.timeouts, c.notBuilt, c.unmatched, c.partial, c.runs); got != c.want {
+		if got := eachVerdict(c.tried, c.zeros, c.timeouts, c.notBuilt, c.unmatched, c.partial, c.runs, -1); got != c.want {
 			t.Errorf("eachVerdict%v = %q, want %q", c, got, c.want)
 		}
 	}
@@ -432,14 +432,18 @@ func TestRunsGolden(t *testing.T) {
 // Every run of the command on the tree as it is goes through baseRuns, which
 // repeats it --runs times, but --measure's base entry, where --runs is
 // refused: a new check that ran the command once would score under --runs as
-// though every run had passed it.
+// though every run had passed it. So does --try-first's (#233), whose other
+// call is the one with a patch on disk, repeated by runFirst itself.
 func TestTheTreeIsRunThroughBaseRuns(t *testing.T) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "each.go", nil, 0)
 	must(t, err)
-	runs, _ := parser.ParseFile(fset, "runs.go", nil, 0)
+	runs, err := parser.ParseFile(fset, "runs.go", nil, 0)
+	must(t, err)
+	first, err := parser.ParseFile(fset, "eachfirst.go", nil, 0)
+	must(t, err)
 	calls := map[string]int{}
-	for _, f := range []*ast.File{file, runs} {
+	for _, f := range []*ast.File{file, runs, first} {
 		for _, d := range f.Decls {
 			fn, ok := d.(*ast.FuncDecl)
 			if !ok {
@@ -451,7 +455,7 @@ func TestTheTreeIsRunThroughBaseRuns(t *testing.T) {
 					return true
 				}
 				if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "runOnTheTree" {
-					if sel, ok := call.Args[0].(*ast.SelectorExpr); ok && sel.Sel.Name == "command" {
+					if sel, ok := call.Args[0].(*ast.SelectorExpr); !ok || sel.Sel.Name != "build" {
 						calls[fn.Name.Name]++
 					}
 				}
@@ -459,8 +463,8 @@ func TestTheTreeIsRunThroughBaseRuns(t *testing.T) {
 			})
 		}
 	}
-	if want := map[string]int{"baseRuns": 1, "tryBase": 1}; fmt.Sprint(calls) != fmt.Sprint(want) {
-		t.Errorf("runOnTheTree(cfg.command, ...) is called from %v, want %v", calls, want)
+	if want := map[string]int{"baseRuns": 1, "tryBase": 1, "runFirst": 1}; fmt.Sprint(calls) != fmt.Sprint(want) {
+		t.Errorf("runOnTheTree of anything but --build is called from %v, want %v", calls, want)
 	}
 }
 

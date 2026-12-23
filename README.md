@@ -680,13 +680,13 @@ because `grep`'s status depends on what it read, except a `grep -v`: it exits
 always, so it is refused the same way, unless `-q`, `-c`, `-l` or `-L` has it
 print no lines and makes it a test. And a single `--try` is left alone, since
 its tree goes back whatever its command says. Under `--try --each` the exit
-is the result, so its command and `--build`'s are refused the same way. The
+is the result, so its command, `--try-first`'s and `--build`'s are refused the same way. The
 check reads plain pipelines and nothing cleverer: a command with a subshell, a
 command substitution or a here-document runs as written, and so does one that
 says `set -o pipefail`, which is how to keep a pipe and still have the verify
 fail.
 
-A `--verify`, `--try` or `--build` given an empty command, as `"$CMD"` is when
+A `--verify`, `--try`, `--try-first` or `--build` given an empty command, as `"$CMD"` is when
 `CMD` is unset, is refused at exit 1 rather than read as left out. Read as left
 out, `--try ''` would apply the batch and keep it. So is every flag given an
 empty path or duration, in `hunk`, `hunk invert` and `hunk quote` alike, and an
@@ -849,7 +849,7 @@ timed out, since those are the ones to investigate. To see what caught the
 others, give `--verify-lines N`: then the last N lines of every patch's output
 print under its line, the caught ones too, and a suite whose last lines name
 the failing test says what caught each break. That is the way to shorten it:
-a command or a `--build` whose last pipeline ends in one of `--verify`'s
+a command, a `--try-first` or a `--build` whose last pipeline ends in one of `--verify`'s
 filters, or in a `grep -v`, is refused under `--each`, exit 1, nothing tried,
 since the exit scored would be the filter's. `--json` carries the same tail
 for every patch, given or not: its last `--verify-lines` lines, 40 by default,
@@ -1029,6 +1029,45 @@ about the run and not a line of a patch.
 `--dry-run --each` is the preflight alone, one diffstat line per patch. And
 `-f` given twice is refused rather than read as the last one, which it
 silently was before `--each` existed.
+
+### A quick command first: `--try-first`
+
+A break set is often tried against a whole test suite, one small part of which
+catches most of the breaks. Name that part, and the suite runs only for the
+patches it did not catch:
+
+```sh
+hunk --try 'make test' --try-first 'make test-lib' --count '^--- FAIL' --each breaks.hunk
+```
+
+```
+tried breaks.hunk:m01-nil-map     the first command exited 1 (5.1s), 2 lines matched
+  --- FAIL: TestSplitEmpty (0.00s)
+  --- FAIL: TestSplitNil (0.00s)
+tried breaks.hunk:m02-off-by-one  the command exited 1 (71.4s), 1 line matched
+  --- FAIL: TestServerPages (0.31s)
+tried 2 patches and put back every file; 2 exited nonzero, 1 of them under the first command (231.7s)
+```
+
+The first command catches a patch in one way: it exits nonzero by itself, and
+at least one line it printed matches `--count`. A compile error and a crash exit
+nonzero too, and print no such line. After any other end, an exit 0, a timeout
+or no line matched, the `--try` command runs, and its result is the patch's.
+Under `--runs N` the first command runs N times and catches a patch only when
+every run does.
+
+Name a part of what `--try` runs, and nothing else. `hunk` cannot check that,
+and a first command that tests something the suite does not would count as
+caught a patch the suite lets through.
+
+The first command has to pass with no patch applied, before the first patch and
+after the last, as the `--try` command has to, and in the same words: a failure
+before is refused, exit 1, nothing tried. `--build` runs before either, and
+`--timeout` applies to each separately. In `--json`, `each.try_first` is the
+command, `try_first_baseline` and `try_first_baseline_after` are its runs with
+no patch applied, and a patch has its run in `try_first`, with `"caught": true`
+and the patch's own `ran` false where it caught the patch. `--try-first` without
+`--count`, and with `--measure`, is refused, exit 1.
 
 ### Writing a break set from a pattern: `hunk breaks`
 

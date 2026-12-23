@@ -1,0 +1,9 @@
+patches in $DIR/
+tried 01-alpha.hunk  the first command exited 1 (0.0s), 1 line matched
+  FAIL: alpha
+tried 02-beta.hunk   the command exited 1 (0.0s), 1 line matched
+  FAIL: all
+tried 03-gamma.hunk  the command exited 0 (0.0s), 0 lines matched
+
+$ grep -q alpha a.txt && grep -q beta b.txt || { echo 'FAIL: all'; exit 1; }
+tried 3 patches and put back every file; 2 exited nonzero, 1 of them under the first command, 1 exited 0 (0.0s)

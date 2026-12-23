@@ -139,6 +139,20 @@ FLAGS
                         refuses the run, exit 1, and so does one whose last
                         pipeline ends in one of --verify's filters: a patch
                         that does not build would read as caught.
+  --try-first CMD       With --try --each --count: run CMD on each patch before
+                        the --try command, for a quick part of a slow suite.
+                        A patch it exits nonzero for, with at least one line
+                        --count matches, is caught, and --try does not run on
+                        it. After any other end, an exit 0, a timeout or no
+                        line matched, --try decides. The line of one it caught
+                        says "the first command", and the summary how many
+                        those were. CMD has to be a part of what --try runs:
+                        hunk cannot check that, and would count as caught a
+                        patch that --try lets through. It has to pass with no
+                        patch applied, before the first patch and after the
+                        last, as --try's does, and gets --timeout, --runs and
+                        HUNK_PATCH as --try's does. Refused, exit 1, without
+                        --count, and with --measure.
   --measure             With --try --each: report every run and score none, to
                         compare patches by what the command prints, such as a
                         benchmark's numbers. Each round runs the command on the

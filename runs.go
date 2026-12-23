@@ -34,12 +34,7 @@ import (
 // start, after which the batch is back too.
 func runCommand(cfg eachConfig, ep *eachPatch, txn *Txn, tree *Tree, stop Stop) error {
 	for k := 1; ; k++ {
-		// HUNK_ROUND is the run, or under --measure the round.
-		env := ep.env()
-		if cfg.runs > 1 {
-			env = ep.envRun(k)
-		}
-		v, err := tryRunning(txn, tree, cfg.command, cfg.commandLines(), cfg.verifyFormat, stop, env...)
+		v, err := tryRunning(txn, tree, cfg.command, cfg.commandLines(), cfg.verifyFormat, stop, cfg.envOf(ep, k)...)
 		cfg.numbered(v, k)
 		ep.runs, ep.v = append(ep.runs, v), v
 		if err != nil {
@@ -52,14 +47,23 @@ func runCommand(cfg eachConfig, ep *eachPatch, txn *Txn, tree *Tree, stop Stop) 
 	}
 }
 
-// baseRuns runs the command on the tree as it is up to cfg.runs times, and
+// envOf is what run k of a command on ep gets in its environment: HUNK_ROUND
+// is the run, or under --measure the round.
+func (cfg eachConfig) envOf(ep *eachPatch, k int) []string {
+	if cfg.runs > 1 {
+		return ep.envRun(k)
+	}
+	return ep.env()
+}
+
+// baseRuns runs command, --try's or --try-first's, on the tree as it is up to cfg.runs times, and
 // stops at the first run that does not pass, which fails the check it is part
 // of: the one before the first patch, or the one after the last. It returns
 // every run, the last the one that decides, each read as cfg.read reads one.
-func baseRuns(cfg eachConfig, tree *Tree, stop Stop) ([]*Verify, error) {
+func baseRuns(cfg eachConfig, command string, tree *Tree, stop Stop) ([]*Verify, error) {
 	var runs []*Verify
 	for k := 1; k <= cfg.runs; k++ {
-		c, err := runOnTheTree(cfg.command, cfg.commandLines(), cfg, tree, stop, baseEnvRun(k)...)
+		c, err := runOnTheTree(command, cfg.commandLines(), cfg, tree, stop, baseEnvRun(k)...)
 		if err != nil {
 			return runs, err
 		}
@@ -140,16 +144,17 @@ func (ep *eachPatch) decider() *Verify {
 	return ep.v
 }
 
-// ranAll is the patch's line for runs that all ran to their end: every
-// status, "1 and 0" or "1, 1 and 2", and the time they took together.
-func ranAll(runs []*Verify) string {
+// ranAll is the patch's line for runs that all ran to their end: whose they
+// were, every status, "1 and 0" or "1, 1 and 2", and the time they took
+// together.
+func ranAll(what string, runs []*Verify) string {
 	statuses := make([]string, len(runs))
 	seconds := 0.0
 	for i, r := range runs {
 		statuses[i] = strconv.Itoa(r.Status)
 		seconds += r.Seconds
 	}
-	return fmt.Sprintf("the command exited %s (%.1fs)", andList(statuses), seconds)
+	return fmt.Sprintf("the %s exited %s (%.1fs)", what, andList(statuses), seconds)
 }
 
 // matchedAll is --count's clause for several runs: "3 and 0 lines matched",

@@ -666,6 +666,15 @@ out. A run without `--build` that caught a patch ends with a `warning:` that a
 catch may be a compile error; `--count`, the other way to tell them apart,
 leaves it out.
 
+**When the suite is slow and one quick part of it catches most breaks, add
+`--try-first CMD`**, rather than running the set twice with a script between:
+`--try 'make test' --try-first 'make test-lib' --count '^--- FAIL'`. A patch the
+quick command exits nonzero for, with a line `--count` matches, is caught there,
+and `--try` runs only for the others. It needs `--count`, since a compile error
+exits nonzero too. The quick command has to be a part of what `--try` runs:
+`hunk` cannot check that, and would count a patch the suite lets through as
+caught.
+
 **When the breaks are one replacement at many sites, let `hunk breaks` write
 the set**, rather than a script that prints a patch per `grep` hit:
 `hunk breaks --re 'hash_seed' --with '0' src/map.zig > plants.hunk`. It prints one
