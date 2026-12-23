@@ -500,6 +500,103 @@ func TestEachCountShowsTheLinesItMatched(t *testing.T) {
 	})
 }
 
+// TestEachCountShowsWhatFailedWithNoPatch is #232: a run on the tree as it is
+// that does not pass shows the lines --count matched under its sentence,
+// before its output, as a caught patch's line does: which test failed, where
+// the tail is a trace. Before the first patch, where it refuses the run, and
+// after the last, where it leaves every catch in doubt. Each want is all that
+// stands between the sentence and the next blank line.
+func TestEachCountShowsWhatFailedWithNoPatch(t *testing.T) {
+	// The issue's repro: one failing test and a trace longer than the tail.
+	trace := `echo '--- FAIL: TestTheOneThatFails'; i=1; while [ $i -le 8 ]; do echo "trace line $i"; i=$((i+1)); done; exit 1`
+	twelve := `i=0; while [ $i -lt 12 ]; do echo "--- FAIL: T$i"; i=$((i+1)); done; exit 1`
+	var ten strings.Builder
+	for i := range countLinesLimit {
+		fmt.Fprintf(&ten, "  --- FAIL: T%d\n", i)
+	}
+	// later is a command that is the suite until a patch has been tried, and
+	// then, on the tree as it is, does what then says.
+	later := func(t *testing.T, then string) string {
+		mark := pidFile(t, "patched")
+		return `if [ "$HUNK_PATCH" = base ]; then [ -e '` + mark + `' ] && { ` + then + `; }; else touch '` + mark + `'; fi; ` + countSuite
+	}
+	const before, after = "with no patch applied, so every patch would read as ", "hunk: after the last patch, "
+	for _, c := range []struct {
+		name  string
+		cmd   string
+		after bool // cmd fails once the patches have been tried, and not before
+		flags []string
+		code  int
+		want  string
+	}{
+		{name: "the issue's, before the first patch", cmd: trace, code: exitUsage, want: "  --- FAIL: TestTheOneThatFails\n"},
+		{name: "the issue's, after the last", cmd: trace, after: true, code: exitVerifyFailed, want: "  --- FAIL: TestTheOneThatFails\n"},
+		{name: "ten, and how many more", cmd: twelve, code: exitUsage, want: ten.String() + "  (and 2 more)\n"},
+		{name: "ten, and how many more, after", cmd: twelve, after: true, code: exitVerifyFailed, want: ten.String() + "  (and 2 more)\n"},
+		{name: "none matched, none shown", cmd: "echo no tests ran; exit 5", code: exitUsage},
+		{
+			name: "a timeout's, from what it printed before", cmd: "echo '--- FAIL: TestA'; sleep 30", flags: []string{"--timeout", "1s"},
+			code: exitUsage, want: "  --- FAIL: TestA\n",
+		},
+		{
+			// The sentence says which run, and the lines are that run's.
+			name: "under --runs, the run's that failed", cmd: `[ "$HUNK_ROUND" = 1 ] && exit 0; echo "--- FAIL: T$HUNK_ROUND"; exit 1`,
+			flags: []string{"--runs", "3"}, code: exitUsage, want: "  --- FAIL: T2\n",
+		},
+		{
+			name: "a --build's output is not counted", cmd: countSuite, flags: []string{"--build", "echo '--- FAIL: not a test'; exit 1"},
+			code: exitUsage,
+		},
+		{name: "in a copy", cmd: trace, flags: []string{"--isolated"}, code: exitUsage, want: "  --- FAIL: TestTheOneThatFails\n"},
+		{name: "--quiet, since a refusal always prints", cmd: trace, flags: []string{"--quiet"}, code: exitUsage, want: "  --- FAIL: TestTheOneThatFails\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			root, patch := countFixture(t)
+			cmd, sentence := c.cmd, before
+			if c.after {
+				cmd, sentence = later(t, c.cmd), after
+			}
+			args := append(append([]string{"--try", cmd, "--count", failLines, "--verify-lines", "4"}, c.flags...), "--each", patch["two"])
+			code, out, errOut := runCLI(t, root, args, "")
+			if code != c.code {
+				t.Fatalf("exit %d, want %d:\n%s%s", code, c.code, errOut, out)
+			}
+			_, rest, ok := strings.Cut(errOut, sentence)
+			if !ok {
+				t.Fatalf("no sentence with %q:\n%s", sentence, errOut)
+			}
+			_, rest, _ = strings.Cut(rest, "\n")
+			got, output, ok := strings.Cut("\n"+rest, "\n\n$ ")
+			if got = strings.TrimPrefix(got+"\n", "\n"); !ok || got != c.want {
+				t.Errorf("under the sentence:\n%s\nwant:\n%s\nall of it:\n%s", got, c.want, errOut)
+			}
+			if strings.Contains(output, "(and ") {
+				t.Errorf("the lines are not before the output:\n%s", errOut)
+			}
+		})
+	}
+
+	t.Run("without --count no line is shown", func(t *testing.T) {
+		root, patch := countFixture(t)
+		_, _, errOut := runCLI(t, root, []string{"--try", trace, "--verify-lines", "4", "--each", patch["two"]}, "")
+		if strings.Contains(errOut, "TestTheOneThatFails\n  ") || strings.Contains(errOut, "\n  --- FAIL") {
+			t.Errorf("a line shown without --count:\n%s", errOut)
+		}
+	})
+
+	t.Run("goldens", func(t *testing.T) {
+		root, patch := countFixture(t)
+		_, _, errOut := runCLI(t, root, []string{"--try", trace, "--count", failLines, "--verify-lines", "4", "--each", patch["two"]}, "")
+		golden(t, "cli-each-count-baseline", errOut)
+
+		cmd := later(t, trace)
+		_, _, errOut = runCLI(t, root, []string{"--try", cmd, "--count", failLines, "--verify-lines", "4", "--each", patch["two"]}, "")
+		errOut = strings.ReplaceAll(errOut, filepath.Dir(patch["two"])+string(filepath.Separator), "$DIR/")
+		golden(t, "cli-each-count-baseline-after", reTenths.ReplaceAllString(strings.ReplaceAll(errOut, cmd, "$CMD"), "(0.0s)"))
+	})
+}
+
 // TestEachCountJSON: each.count is the pattern, and every run of the command
 // has matched, 0 included, the runs on the tree as it is too; without
 // --count none of it is there.

@@ -1,0 +1,17 @@
+patches in $DIR/
+tried two.hunk  the command exited 1 (0.0s), 1 line matched
+      --- FAIL: T1 (0.00s)
+
+$ $CMD
+    --- FAIL: T1 (0.00s)
+(last 1 of 1 lines)
+hunk: after the last patch, the command exited 1 with no patch applied, and it passed before the first: something besides the patches makes it fail, so any catch may be that
+  --- FAIL: TestTheOneThatFails
+
+$ $CMD
+trace line 5
+trace line 6
+trace line 7
+trace line 8
+(last 4 of 9 lines)
+tried 1 patch and put back every file; every command exited nonzero, but the command now fails with no patch applied (0.0s)

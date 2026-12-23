@@ -974,9 +974,19 @@ func eachBaselineRefused(cfg eachConfig, patches []*eachPatch, bases eachBaselin
 	}
 	fmt.Fprintf(stderr, "hunk: %s\n", why)
 	if failed != nil {
-		writeCommandOutput(stderr, failed)
+		writeFailedWithNoPatch(stderr, failed)
 	}
 	return code
+}
+
+// writeFailedWithNoPatch is what a run on the tree as it is that did not pass
+// shows under the sentence that says so: the lines --count matched, as a
+// patch's line has them (#217), and then its output. The tail alone could be a
+// trace, with the failing test's name cut off above it, and an --isolated
+// run's copy gone with the rest (#232). A --build is not counted and has none.
+func writeFailedWithNoPatch(w io.Writer, failed *Verify) {
+	writeMatchedLines(w, []*Verify{failed})
+	writeCommandOutput(w, failed)
 }
 
 // eachOutcome is how the loop ended, for the exit and the summary.
@@ -1074,7 +1084,7 @@ func writeEachEnd(cfg eachConfig, patches []*eachPatch, o eachOutcome, code int,
 	// pass: why, and its output, which is what says what changed (#110).
 	if failed, who := o.bases.failedAfter(); failed != nil {
 		fmt.Fprintf(stderr, "hunk: %s\n", afterFailure(who, failed))
-		writeCommandOutput(stderr, failed)
+		writeFailedWithNoPatch(stderr, failed)
 	}
 	if o.afterErr != nil {
 		fmt.Fprintf(stderr, "hunk: %v\n", o.afterErr)
