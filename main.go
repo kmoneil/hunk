@@ -240,6 +240,20 @@ FLAGS
                         refuses the run, exit 1, and so does one whose last
                         pipeline ends in one of --verify's filters: a patch
                         that does not build would read as caught.
+  --try-first CMD       With --try --each --count: run CMD on each patch before
+                        the --try command, for a quick part of a slow suite.
+                        A patch it exits nonzero for, with at least one line
+                        --count matches, is caught, and --try does not run on
+                        it. After any other end, an exit 0, a timeout or no
+                        line matched, --try decides. The line of one it caught
+                        says "the first command", and the summary how many
+                        those were. CMD has to be a part of what --try runs:
+                        hunk cannot check that, and would count as caught a
+                        patch that --try lets through. It has to pass with no
+                        patch applied, before the first patch and after the
+                        last, as --try's does, and gets --timeout, --runs and
+                        HUNK_PATCH as --try's does. Refused, exit 1, without
+                        --count, and with --measure.
   --measure             With --try --each: report every run and score none, to
                         compare patches by what the command prints, such as a
                         benchmark's numbers. Each round runs the command on the
@@ -445,6 +459,7 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 		try          = fs.String("try", "", "")
 		each         = fs.Bool("each", false, "")
 		build        = fs.String("build", "", "")
+		tryFirst     = fs.String("try-first", "", "")
 		measure      = fs.Bool("measure", false, "")
 		rounds       = fs.Int("rounds", 1, "")
 		runs         = fs.Int("runs", 1, "")
@@ -655,6 +670,19 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 		}
 		counter = re
 	}
+	// --try-first decides a patch by a nonzero exit and a line --count matches
+	// (#233), so it needs a pattern; and --measure wants every run of --try.
+	if *tryFirst != "" {
+		switch {
+		case !*each:
+			return fail(exitUsage, errors.New("--try-first runs a quick command on each patch before --try's under --try CMD --each, and does nothing without --each"), "")
+		case *measure:
+			return fail(exitUsage, errors.New("--try-first and --measure cannot both be set; --measure scores no run, and --try-first leaves --try out for the patches it catches"), "")
+		case counter == nil:
+			return fail(exitUsage, errors.New("--try-first needs --count RE: a patch counts as caught by the first command only where a line it printed matches, "+
+				"since a compile error or a crash exits nonzero too"), "")
+		}
+	}
 
 	// --verify-may-format only ever acts during a rollback, and --keep-on-fail
 	// means no rollback happens. Together it is not contradictory, it is inert,
@@ -770,6 +798,12 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 				"drop the pipe, since --verify-lines N prints the last N lines of each patch's output under its line, "+
 				"or set -o pipefail in the command", filter, filterStatus(filter)), "")
 		}
+		if filter, ok := maskingFilter(*tryFirst); ok {
+			return fail(exitUsage, fmt.Errorf("--try-first cannot see the command piped into %[1]s fail: "+
+				"a pipeline's exit status is its last command's, and that is %[2]s, so it would catch no patch; "+
+				"drop the pipe, since --count reads every line the command prints, "+
+				"or set -o pipefail in the command", filter, filterStatus(filter)), "")
+		}
 		if filter, ok := maskingFilter(*build); ok {
 			return fail(exitUsage, fmt.Errorf("--build cannot see the build piped into %[1]s fail: "+
 				"a pipeline's exit status is its last command's, and that is %[3]s, so a patch that does not build would be tried and read as caught; "+
@@ -882,7 +916,7 @@ func invoke(args []string, stdin io.Reader, stdout, stderr io.Writer, interrupte
 			}
 		})
 		return runEach(eachConfig{
-			names: fs.Args(), command: *try, build: *build, marker: *marker, opt: opt, allowStrays: *allowStrays,
+			names: fs.Args(), command: *try, first: *tryFirst, build: *build, marker: *marker, opt: opt, allowStrays: *allowStrays,
 			timeout: timeout, verifyLines: *verifyLines, everyTail: linesGiven, verifyFormat: *verifyFormat,
 			dryRun: *dryRun, asJSON: *asJSON, quiet: *quiet, isolated: *isolated, links: beside, listed: listed, letGo: unlock,
 			measure: *measure, rounds: *rounds, count: counter, rootArgs: rootArgs(*root, *allowOutside), runs: *runs,
@@ -1208,9 +1242,10 @@ func parseTimeout(s string, hasCommand bool) (time.Duration, error) {
 // with a reason: a guard written at one flag is how #101 came about, and a
 // flag added after it had never been asked.
 var commandFlags = map[string]string{
-	"verify": "the batch would be kept with nothing run to check it",
-	"try":    "the batch would be applied and kept, where --try puts every file back",
-	"build":  "every patch would be tried unbuilt",
+	"verify":    "the batch would be kept with nothing run to check it",
+	"try":       "the batch would be applied and kept, where --try puts every file back",
+	"build":     "every patch would be tried unbuilt",
+	"try-first": "there is no quick command to try each patch with first",
 }
 
 // emptyCommand names the command flag that was given, but given an empty or

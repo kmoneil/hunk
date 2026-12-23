@@ -1,0 +1,1 @@
+hunk: --try-first cannot see the command piped into tail fail: a pipeline's exit status is its last command's, and that is tail, so it would catch no patch; drop the pipe, since --count reads every line the command prints, or set -o pipefail in the command

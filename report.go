@@ -1053,18 +1053,24 @@ func endedJSON(v *Verify) jsonEnded {
 // run once the runs began: base, which is the tree as it is, then each patch,
 // in every round.
 type jsonEach struct {
-	Command          string          `json:"command"`
-	Build            string          `json:"build,omitempty"`
-	Count            string          `json:"count,omitempty"`
-	Measure          bool            `json:"measure,omitempty"`
-	Rounds           int             `json:"rounds,omitempty"`
-	Runs             int             `json:"runs,omitempty"`
-	Jobs             int             `json:"jobs,omitempty"`
-	Baseline         *jsonEachRun    `json:"baseline,omitempty"`
-	TryBaseline      *jsonEachRun    `json:"try_baseline,omitempty"`
-	BaselineAfter    *jsonEachRun    `json:"baseline_after,omitempty"`
-	TryBaselineAfter *jsonEachRun    `json:"try_baseline_after,omitempty"`
-	Patches          []jsonEachPatch `json:"patches"`
+	Command string `json:"command"`
+	// TryFirst is --try-first's command (#233), and its baselines the same
+	// runs of it on the tree as it is as TryBaseline and TryBaselineAfter
+	// are of the command.
+	TryFirst           string          `json:"try_first,omitempty"`
+	FirstBaseline      *jsonEachRun    `json:"try_first_baseline,omitempty"`
+	FirstBaselineAfter *jsonEachRun    `json:"try_first_baseline_after,omitempty"`
+	Build              string          `json:"build,omitempty"`
+	Count              string          `json:"count,omitempty"`
+	Measure            bool            `json:"measure,omitempty"`
+	Rounds             int             `json:"rounds,omitempty"`
+	Runs               int             `json:"runs,omitempty"`
+	Jobs               int             `json:"jobs,omitempty"`
+	Baseline           *jsonEachRun    `json:"baseline,omitempty"`
+	TryBaseline        *jsonEachRun    `json:"try_baseline,omitempty"`
+	BaselineAfter      *jsonEachRun    `json:"baseline_after,omitempty"`
+	TryBaselineAfter   *jsonEachRun    `json:"try_baseline_after,omitempty"`
+	Patches            []jsonEachPatch `json:"patches"`
 	// Table is a --measure run's closing table (#163), when every run ran.
 	Table *jsonMeasureTable `json:"table,omitempty"`
 }
@@ -1086,6 +1092,9 @@ type jsonEachRun struct {
 	// Runs is every run of the check under --runs (#198), its own fields
 	// those of the last.
 	Runs []jsonEachRun `json:"runs,omitempty"`
+	// Caught is a patch the --try-first command caught (#233), whose own ran
+	// is false then: --try's command did not run on it.
+	Caught bool `json:"caught,omitempty"`
 }
 
 // jsonEachPatch is one patch of an --each run. ran says whether its command
@@ -1116,6 +1125,7 @@ type jsonEachPatch struct {
 	Status       *int          `json:"status,omitempty"`
 	Seconds      float64       `json:"seconds,omitempty"`
 	Build        *jsonEachRun  `json:"build,omitempty"`
+	TryFirst     *jsonEachRun  `json:"try_first,omitempty"`
 	Hunks        int           `json:"hunks,omitempty"`
 	Added        *int          `json:"added,omitempty"`
 	Removed      *int          `json:"removed,omitempty"`

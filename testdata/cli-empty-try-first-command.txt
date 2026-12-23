@@ -1,0 +1,1 @@
+hunk: --try-first was given an empty command, so there is no quick command to try each patch with first; if it came from a variable, that variable is empty

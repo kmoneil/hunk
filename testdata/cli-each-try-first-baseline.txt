@@ -1,0 +1,6 @@
+hunk: the first command exited 3 with no patch applied, so every patch would read as caught; nothing was tried
+  FAIL: always
+
+$ echo 'FAIL: always'; exit 3
+FAIL: always
+(last 1 of 1 lines)

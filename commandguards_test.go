@@ -64,6 +64,13 @@ var commandUses = []struct {
 		map[string]string{"empty": "refused", "filter": "refused", "baseline": "refused"},
 	},
 	{
+		"--try-first under --each", "try-first",
+		func(cmd string, p []string) []string {
+			return []string{"--try", "true", "--count", "x", "--try-first", cmd, "--each", p[0]}
+		},
+		map[string]string{"empty": "refused", "filter": "refused", "baseline": "refused"},
+	},
+	{
 		"--try under --each --measure", "try",
 		func(cmd string, p []string) []string { return []string{"--try", cmd, "--measure", "--each", p[0]} },
 		map[string]string{
@@ -175,13 +182,13 @@ func TestEveryCommandFlagHasEveryGuard(t *testing.T) {
 
 // A blank command is empty too: "$CMD" with CMD set to a newline is no command.
 func TestACommandFlagGivenAnEmptyCommandIsRefused(t *testing.T) {
-	for _, flag := range []string{"verify", "try", "build"} {
+	for _, flag := range []string{"verify", "try", "build", "try-first"} {
 		t.Run("--"+flag+": the golden", func(t *testing.T) {
 			root, patches := eachFixture(t)
 			before := snapshot(t, root)
 			args := []string{"--" + flag, "", "-f", patches[0]}
-			if flag == "build" {
-				args = []string{"--try", "true", "--build", "", "--each", patches[0]}
+			if flag == "build" || flag == "try-first" {
+				args = []string{"--try", "true", "--" + flag, "", "--each", patches[0]}
 			}
 			code, out, errOut := runCLI(t, root, args, "")
 			if code != exitUsage || out != "" {
@@ -256,10 +263,13 @@ func TestACommandFlagGivenAnEmptyCommandIsRefused(t *testing.T) {
 }
 
 func TestATryOrBuildPipedIntoAFilterIsRefusedUnderEach(t *testing.T) {
-	for _, c := range []struct{ name, flag string }{{"--try", "try"}, {"--build", "build"}} {
+	for _, c := range []struct{ name, flag string }{{"--try", "try"}, {"--build", "build"}, {"--try-first", "try-first"}} {
 		args := func(cmd string, p ...string) []string {
-			if c.flag == "build" {
+			switch c.flag {
+			case "build":
 				return append([]string{"--try", "true", "--build", cmd, "--each"}, p...)
+			case "try-first":
+				return append([]string{"--try", "true", "--count", "x", "--try-first", cmd, "--each"}, p...)
 			}
 			return append([]string{"--try", cmd, "--each"}, p...)
 		}

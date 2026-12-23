@@ -595,6 +595,18 @@ func TestHunkExit(t *testing.T) {
 			"stale s.hunk:b  would not apply, not tried\n\nhunk 1  a.txt  (patch line 9)\n  expected 1 occurrence, found 0\n\ntried s.hunk:a  the command exited 1 (0.1s)\ntried 1 patch and put back every file; every command exited nonzero, 1 stale and not tried (0.1s)\n", 3,
 		},
 		{
+			"--each --try-first: caught by the two commands between them", "hunk --try x --try-first y --count F --each s.hunk",
+			"tried s.hunk:a  the first command exited 1 (0.1s), 1 line matched\n  FAIL: a\ntried 1 patch and put back every file; 1 exited nonzero, 1 of them under the first command (0.1s)\n", 0,
+		},
+		{
+			"--each --try-first refused: it could not start", "hunk --try x --try-first y --count F --each s.hunk",
+			"hunk: could not run the --try-first command: fork/exec /bin/sh: exec format error; nothing was tried\n", 5,
+		},
+		{
+			"--each --try-first: it could not start after the last patch", "hunk --try x --try-first y --count F --each s.hunk",
+			"tried 1 patch and put back every file; 1 exited nonzero, 0 of them under the first command, but the --try-first command could not start with no patch applied (0.1s)\n", 5,
+		},
+		{
 			"--each --skip-stale --measure: one was left out", "hunk --skip-stale --measure --try x --each s.hunk",
 			"tried base and 1 patch and put back every file; every command exited 0, 1 stale and not tried (0.1s)\n", 3,
 		},
@@ -880,14 +892,21 @@ var reportGoldens = map[string]int{
 	"cli-verify-piped-into-a-filter-json":   1,
 	"cli-verify-piped-into-grep-v":          1,
 	// #101: a command flag given an empty command, and a filter under --each.
-	"cli-empty-verify-command":                1,
-	"cli-empty-try-command":                   1,
-	"cli-empty-try-command-json":              1,
-	"cli-empty-build-command":                 1,
-	"cli-each-try-piped-into-a-filter":        1,
-	"cli-each-try-piped-into-a-filter-json":   1,
-	"cli-each-build-piped-into-a-filter":      1,
-	"cli-each-build-piped-into-a-filter-json": 1,
+	"cli-empty-verify-command":   1,
+	"cli-empty-try-command":      1,
+	"cli-empty-try-command-json": 1,
+	"cli-empty-build-command":    1,
+	// #233: --try-first, a run of three patches with one let through, its
+	// refusal on the tree as it is, and its guards.
+	"cli-each-try-first":                          3,
+	"cli-each-try-first-baseline":                 1,
+	"cli-empty-try-first-command":                 1,
+	"cli-each-try-first-piped-into-a-filter":      1,
+	"cli-each-try-first-piped-into-a-filter-json": 1,
+	"cli-each-try-piped-into-a-filter":            1,
+	"cli-each-try-piped-into-a-filter-json":       1,
+	"cli-each-build-piped-into-a-filter":          1,
+	"cli-each-build-piped-into-a-filter-json":     1,
 	// "hunk quote --help" is asked for by its command, as cli-help is, and a
 	// quote's refusal reaches the classifier as the apply's parse error.
 	"cli-quote-help":                           ExitProbe,

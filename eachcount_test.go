@@ -908,23 +908,24 @@ func TestEachReadCountsAndCuts(t *testing.T) {
 }
 
 // TestEachCommandRunsKeepEveryLine is the claim read rests on, which the
-// compiler does not check: every run of the --try command under --each keeps
+// compiler does not check: every run of the --try command under --each, and of
+// --try-first's (#233), keeps
 // commandLines() of its output, so that --count and --measure read all of it.
 // A run that passed cfg.verifyLines would count the tail alone, and only the
 // tests of that run would notice.
 func TestEachCommandRunsKeepEveryLine(t *testing.T) {
 	var src []byte
-	for _, name := range []string{"each.go", "runs.go"} {
+	for _, name := range []string{"each.go", "runs.go", "eachfirst.go"} {
 		b, err := os.ReadFile(name)
 		must(t, err)
 		src = append(src, b...)
 	}
-	calls := regexp.MustCompile(`(?:runOnTheTree|runTry|tryRunning)\([^\n]*cfg\.command, ([^,]+),`).FindAllStringSubmatch(string(src), -1)
-	// Four when this was written: the run before the first patch and the one
-	// after the last, base's under --measure, and each patch's. Three since
-	// --runs (#198), whose baseRuns is both the first two.
-	if len(calls) < 3 {
-		t.Fatalf("found %d runs of the command in each.go and runs.go; the pattern is out of date", len(calls))
+	calls := regexp.MustCompile(`(?:runOnTheTree|runTry|tryRunning)\([^\n]*(?:cfg\.command|cfg\.first|\bcommand), ([^,]+),`).FindAllStringSubmatch(string(src), -1)
+	// Four: baseRuns, which is the runs before the first patch and after the
+	// last of either command, base's under --measure, each patch's, and each
+	// patch's of the first command.
+	if len(calls) < 4 {
+		t.Fatalf("found %d runs of a command in each.go, runs.go and eachfirst.go; the pattern is out of date", len(calls))
 	}
 	for _, m := range calls {
 		if m[1] != "cfg.commandLines()" {

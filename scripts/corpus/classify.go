@@ -178,7 +178,8 @@ var (
 	// build fails is a line, and the summary's "did not build" is 3. The
 	// command's run there, from 2026-10-16 (#90), refuses in the same words
 	// and at the same code.
-	reEachBaseline = regexp.MustCompile(`(?m)^hunk: the (?:build|command) (?:exited \d+|timed out after \S+) with no patch applied`)
+	// --try-first's (#233), from 2026-12-23, is "the first command".
+	reEachBaseline = regexp.MustCompile(`(?m)^hunk: the (?:build|command|first command) (?:exited \d+|timed out after \S+) with no patch applied`)
 	// The same pair after the last patch, from 2026-10-22 (#110): a clause
 	// after the summary's verdict, beginning ", but", where either did not
 	// pass. A signal during them is its own exit, one that could not start
@@ -190,7 +191,7 @@ var (
 	// would not run). Since 2026-09-22 both leave the tree as it was. Under
 	// --each the same sentence follows the stopping patch's name.
 	// An --isolated run whose copy could not be made is 5 too, nothing run.
-	reExitCannotStart  = regexp.MustCompile(`(?m)^hunk: (?:at .*: )?(?:could not run the (?:verify|--try|--build) command|--(?:verify|try) runs its command with sh, which was not found|could not copy the tree for --isolated)`)
+	reExitCannotStart  = regexp.MustCompile(`(?m)^hunk: (?:at .*: )?(?:could not run the (?:verify|--try|--try-first|--build) command|--(?:verify|try) runs its command with sh, which was not found|could not copy the tree for --isolated)`)
 	reExitVerifyFailed = regexp.MustCompile(`(?m)^hunk: applied .*verify (?:failed|timed out)`)
 	// --inverse-to's file that could not be written (#155), from 2026-11-09:
 	// I/O, with nothing applied.
