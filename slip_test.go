@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The warnings that follow a report, one per line, without their prefix.
@@ -1383,4 +1385,69 @@ func TestASlipGoldens(t *testing.T) {
 		}
 		golden(t, "cli-each-slip", reTenths.ReplaceAllString(strings.ReplaceAll(both.String(), filepath.Dir(p1)+string(filepath.Separator), "$DIR/"), "(0.0s)"))
 	})
+}
+
+// #227 and #230: the nightly's FuzzAnInverseUndoesThePatch worker was stopped
+// by the fuzzer's 60-second limit, on 207,000 copies whose replacements each
+// joined the next line on, all on one line in the end: the line was read again
+// for each, for a quote that only the first one's slip keeps. A run of empty
+// lines was counted again for each change in it the same way, which no fuzzer
+// had met: 200,000 lines of one word each, emptied, took most of a minute.
+//
+// Every kind of slip a change can leave is here, each change on the line or in
+// the run of all the others, and the slip is asserted as well, so that a row
+// cannot pass by leaving none. It is timed, as
+// TestCountingOneLinesCopiesIsLinear is and for its reason, that the
+// quadratic work allocated nothing. A row's million changes take a tenth of a
+// second. The rows that join lines or let empty lines touch, and the emptied
+// lines, took 0.2 to 3.8 seconds at 40,000 before, and four times that for
+// each doubling: minutes at this size.
+func TestSlipsOnOneLineAreLinear(t *testing.T) {
+	const n = 1 << 20
+	x := func(s string) []byte { return bytes.Repeat([]byte(s), n) }
+	joined := string(x("y"))
+	for _, c := range []struct {
+		name     string
+		cur      []byte
+		old, new string
+		want     Slip
+	}{
+		{"joined lines", x("x\n"), "x\n", "y", Slip{Kind: SlipNoFinalNewline, Count: 1, Text: []byte(joined)}},
+		{"joined lines, with text after", append(x("x\n"), "z\n"...), "x\n", "y", Slip{Kind: SlipJoinedLine, Count: n, Text: []byte(joined + "z")}},
+		{"joined above", append([]byte("a"), x("\nx")...), "\nx", "y", Slip{Kind: SlipJoinedAbove, Count: n, Text: []byte("a" + joined)}},
+		{"an empty line after each", x("x\n"), "x", "y\n", Slip{Kind: SlipEmptyLine, Count: n, Text: []byte("y")}},
+		{"an empty line before each", x("x\n"), "x", "\ny", Slip{Kind: SlipEmptyLineBefore, Count: n, Text: []byte("y")}},
+		{"a taken empty line each", x("x\n\n"), "x\n", "y", Slip{Kind: SlipTakenEmptyLine, Count: n, Text: []byte("y")}},
+		{"emptied lines", x("x\n"), "x", "", Slip{Kind: SlipEmptiedLine, Count: n, Text: []byte("x")}},
+		{"empty lines that touch", append([]byte("\n"), x("x\n\n")...), "x\n", "", Slip{Kind: SlipJoinedEmptyLines, Count: n, Text: []byte("x"), Run: n + 1, Kept: 1, Take: 1}},
+		{"emptied lines between empty ones", append([]byte("\n"), x("x\n\n")...), "x", "", Slip{Kind: SlipJoinedEmptyLines, Count: n, Text: []byte("x"), Run: 2*n + 1, Kept: 1, Take: 1, Emptied: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			txn := &Txn{}
+			done := make(chan time.Duration, 1)
+			next := bytes.ReplaceAll(c.cur, []byte(c.old), []byte(c.new))
+			go func() {
+				start := time.Now()
+				txn.noteSlips(1, Hunk{Count: n}, &file{cur: c.cur}, []byte(c.old), []byte(c.new), next)
+				done <- time.Since(start)
+			}()
+			select {
+			case took := <-done:
+				t.Log(took)
+			case <-time.After(10 * time.Second):
+				t.Fatalf("the slips of %d changes took more than 10 s: the line or the run they share is being read for each (#227)", n)
+			}
+			c.want.Hunk, c.want.Of = 1, n
+			for _, s := range txn.slips {
+				if s.Kind != c.want.Kind {
+					continue
+				}
+				if got, want := fmt.Sprintf("%+v", s.Slip), fmt.Sprintf("%+v", c.want); got != want {
+					t.Errorf("the slip is not as wanted:\n%.300s\n%.300s", got, want)
+				}
+				return
+			}
+			t.Errorf("no slip of kind %d among %d", c.want.Kind, len(txn.slips))
+		})
+	}
 }
