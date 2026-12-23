@@ -325,8 +325,11 @@ func TestJoinedEmptyLinesHelpers(t *testing.T) {
 		{"a\n\r\r\nx", 5, 0},
 		{"x", 0, 0},
 	} {
-		if got := emptyAbove([]byte(c.b), c.at); got != c.above {
-			t.Errorf("emptyAbove(%q, %d) = %d, want %d", c.b, c.at, got, c.above)
+		// Counted no further than most, and all of them where most is past.
+		for most := range c.above + 2 {
+			if got, want := emptyAbove([]byte(c.b), c.at, most), min(c.above, most); got != want {
+				t.Errorf("emptyAbove(%q, %d, %d) = %d, want %d", c.b, c.at, most, got, want)
+			}
 		}
 	}
 	for _, c := range []struct {
@@ -339,8 +342,10 @@ func TestJoinedEmptyLinesHelpers(t *testing.T) {
 		{"\r", 0, 0},
 		{" \n", 0, 0},
 	} {
-		if got := emptyBelow([]byte(c.b), c.at); got != c.below {
-			t.Errorf("emptyBelow(%q, %d) = %d, want %d", c.b, c.at, got, c.below)
+		for most := range c.below + 2 {
+			if got, want := emptyBelow([]byte(c.b), c.at, most), min(c.below, most); got != want {
+				t.Errorf("emptyBelow(%q, %d, %d) = %d, want %d", c.b, c.at, most, got, want)
+			}
 		}
 	}
 	for _, c := range []struct {
@@ -357,7 +362,7 @@ func TestJoinedEmptyLinesHelpers(t *testing.T) {
 		}
 	}
 	cur := []byte("a\n\n\r\n\nc\n")
-	if _, ok := joinsEmptyLines(cur, []byte("a\n\n\nc\n"), 3, 5, 3, nil); ok {
+	if _, _, ok := joinsEmptyLines(cur, []byte("a\n\n\nc\n"), 3, 5, 3, nil); ok {
 		t.Error("an old of empty lines joined two runs")
 	}
 }

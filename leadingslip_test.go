@@ -50,12 +50,15 @@ func TestLeadingSlip(t *testing.T) {
 			if c.repl != "" && !strings.HasPrefix(c.next[c.e:], c.repl) {
 				t.Fatalf("bad row: next[%d:] = %q does not start with %q", c.e, c.next[c.e:], c.repl)
 			}
-			kind, text := leadingSlip([]byte(c.next), c.e, []byte(c.old), []byte(c.repl))
-			if kind != c.kind || string(text) != c.text {
-				t.Errorf("leadingSlip = %d %q, want %d %q", kind, text, c.kind, c.text)
+			kind, at := leadingSlip([]byte(c.next), c.e, []byte(c.old), []byte(c.repl))
+			if kind == 0 {
+				if c.kind != 0 || at != 0 {
+					t.Errorf("leadingSlip = no slip and %d, want %d and a quote of %q", at, c.kind, c.text)
+				}
+				return
 			}
-			if kind == 0 && text != nil {
-				t.Errorf("no slip, and a quote %q", text)
+			if text := lineAt([]byte(c.next), at); kind != c.kind || string(text) != c.text {
+				t.Errorf("leadingSlip = %d %q, want %d %q", kind, text, c.kind, c.text)
 			}
 		})
 	}

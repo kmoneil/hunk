@@ -224,14 +224,21 @@ func (x *Txn) noteSlips(n int, h Hunk, f *file, old, repl, next []byte) {
 //
 // The k-th change starts in next where it started in f.cur, moved by the
 // difference in length of every change before it.
+//
+// Nothing here may read a line, or a run of empty lines, once for each change
+// on it: the changes can all be on one. Until #227, 207,000 joins on one line
+// took 12 seconds, each reading the whole line for a text only the first
+// one's slip keeps.
 func (x *Txn) noteChangeSlips(n int, h Hunk, f *file, changes []change, next []byte) {
 	cur := f.cur
 	first := len(x.slips)
-	note := func(kind SlipKind, text []byte) *Slip {
+	// The slip quotes the line of b that holds b[at], read for the first
+	// change of its kind and not again.
+	note := func(kind SlipKind, b []byte, at int) *Slip {
 		s := x.slipOf(first, kind)
 		if s == nil {
 			x.slips = append(x.slips, noted{Slip{
-				Kind: kind, Hunk: n, Line: h.Line, Path: h.Path, Of: h.Count, Text: text,
+				Kind: kind, Hunk: n, Line: h.Line, Path: h.Path, Of: h.Count, Text: lineAt(b, at),
 			}, f})
 			s = &x.slips[len(x.slips)-1].Slip
 		}
@@ -250,9 +257,10 @@ func (x *Txn) noteChangeSlips(n int, h Hunk, f *file, changes []change, next []b
 				break
 			}
 		}
-		if s, ok := joinsEmptyLines(cur, next, changes[i].at, changes[j].end, e, repl); ok {
-			if slip := note(SlipJoinedEmptyLines, s.Text); slip.Count == 1 {
-				slip.Run, slip.Kept, slip.Take, slip.Emptied, slip.Breaks = s.Run, s.Kept, s.Take, s.Emptied, s.Breaks
+		if s, text, ok := joinsEmptyLines(cur, next, changes[i].at, changes[j].end, e, repl); ok {
+			if slip := note(SlipJoinedEmptyLines, cur, text); slip.Count == 1 {
+				slip.Run = emptyAbove(next, e, len(next)) + emptyBelow(next, e, len(next))
+				slip.Kept, slip.Take, slip.Emptied, slip.Breaks = s.Kept, s.Take, s.Emptied, s.Breaks
 			}
 			for k := i; k <= j; k++ {
 				joined[k] = true
@@ -270,7 +278,7 @@ func (x *Txn) noteChangeSlips(n int, h Hunk, f *file, changes []change, next []b
 			continue
 		}
 		if kind, text := leadingSlip(next, e, old, repl); kind != 0 {
-			note(kind, text)
+			note(kind, next, text)
 		}
 		oldNL, newNL := bytes.HasSuffix(old, lf), bytes.HasSuffix(repl, lf)
 		if len(repl) == 0 && !oldNL {
@@ -279,8 +287,10 @@ func (x *Txn) noteChangeSlips(n int, h Hunk, f *file, changes []change, next []b
 				continue
 			}
 			last = e
-			if line := lineAt(cur, c.end-1); len(line) > 0 {
-				note(SlipEmptiedLine, line)
+			// Read for each, and still once a line: two of these on one line
+			// of cur would need a newline between them in next.
+			if len(lineAt(cur, c.end-1)) > 0 {
+				note(SlipEmptiedLine, cur, c.end-1)
 			}
 			continue
 		}
@@ -313,61 +323,66 @@ func (x *Txn) noteChangeSlips(n int, h Hunk, f *file, changes []change, next []b
 		default:
 			kind = SlipNoFinalNewline
 		}
-		note(kind, lineAt(next, end-1))
+		note(kind, next, end-1)
 	}
 }
 
 // leadingSlip is the slip at the start of a change whose old is old and whose
-// replacement repl starts at next[e], with the line it quotes, or 0. It reads
-// the byte before the replacement in next, the bytes the hunk left, since
-// under @@ old xN an earlier copy can end just before it. A line break, LF or
-// CRLF, at the start of old and none at the start of a non-empty repl joins
-// the replacement onto the line above, unless a line starts there, where
+// replacement repl starts at next[e], with a place in next on the line it
+// quotes, or 0. It reads the byte before the replacement in next, the bytes
+// the hunk left, since under @@ old xN an earlier copy can end just before
+// it. A line break, LF or CRLF, at the start of old and none at the start of
+// a non-empty repl joins the replacement onto the line above, unless a line
+// starts there, where
 // old's break was that empty line's own. One at the start of repl and none at
 // old's, where a line starts, leaves an empty line before the replacement,
 // quoting the line after it; a repl of nothing but line breaks is judged at
 // its end only, since its start and its end are the same breaks.
-func leadingSlip(next []byte, e int, old, repl []byte) (SlipKind, []byte) {
+func leadingSlip(next []byte, e int, old, repl []byte) (SlipKind, int) {
 	oldBreak := bytes.HasPrefix(old, lf) || bytes.HasPrefix(old, crlf)
 	newBreak := bytes.HasPrefix(repl, lf) || bytes.HasPrefix(repl, crlf)
 	if oldBreak == newBreak || len(repl) == 0 {
-		return 0, nil
+		return 0, 0
 	}
 	lineStarts := e == 0 || next[e-1] == '\n'
 	switch {
 	case oldBreak && !lineStarts:
-		return SlipJoinedAbove, lineAt(next, e)
+		return SlipJoinedAbove, e
 	case newBreak && lineStarts && len(bytes.ReplaceAll(bytes.ReplaceAll(repl, crlf, nil), lf, nil)) > 0:
 		brk := len(lf)
 		if bytes.HasPrefix(repl, crlf) {
 			brk = len(crlf)
 		}
-		return SlipEmptyLineBefore, lineAt(next, e+brk)
+		return SlipEmptyLineBefore, e + brk
 	}
-	return 0, nil
+	return 0, 0
 }
 
 // joinsEmptyLines reports whether replacing cur[at:end] with repl, which is
 // next[e:] onwards, lets two runs of empty lines touch, and if so the slip's
-// text and counts. It does when repl is empty or only line breaks, the old
-// text starts a line and has a line with text, empty lines stand both above
-// and below that text, and the run left where it was is longer than either.
+// counts but for Run, and a place in cur on the line it quotes. It does when
+// repl is empty or only line breaks, the old text starts a line and has a
+// line with text, empty lines stand both above and below that text, and the
+// run left where it was is longer than either.
 // Above counts old's own empty lines before its first line of text; below
 // counts those after its last, and the ones after its line break, or after
 // the one that follows it when it stops before its own, which stays. An
 // empty line is one with nothing but its ending. How many are in a row is
-// counted in next, where an earlier change may have touched them too.
-func joinsEmptyLines(cur, next []byte, at, end, e int, repl []byte) (Slip, bool) {
+// counted in next, where an earlier change may have touched them too, and
+// only until there are more than either side had: every change of the hunk
+// can be in one run, so counting the whole of it for each took 3.8 seconds
+// for 40,000 (#227).
+func joinsEmptyLines(cur, next []byte, at, end, e int, repl []byte) (Slip, int, bool) {
 	old := cur[at:end]
 	off := firstTextLine(old)
 	if off < 0 || len(bytes.ReplaceAll(bytes.ReplaceAll(repl, crlf, nil), lf, nil)) > 0 ||
 		(at > 0 && cur[at-1] != '\n') {
-		return Slip{}, false
+		return Slip{}, 0, false
 	}
 	below, trail := end, 0
 	emptied := !bytes.HasSuffix(old, lf)
 	if !emptied {
-		trail = emptyAbove(old, len(old))
+		trail = emptyAbove(old, len(old), len(old))
 	} else {
 		switch {
 		case bytes.HasPrefix(cur[end:], lf):
@@ -375,21 +390,20 @@ func joinsEmptyLines(cur, next []byte, at, end, e int, repl []byte) (Slip, bool)
 		case bytes.HasPrefix(cur[end:], crlf):
 			below += 2
 		default:
-			return Slip{}, false
+			return Slip{}, 0, false
 		}
 	}
-	lead := emptyBelow(old, 0)
-	a, b := emptyAbove(cur, at)+lead, trail+emptyBelow(cur, below)
-	run := emptyAbove(next, e) + emptyBelow(next, e)
-	if a == 0 || b == 0 || run <= max(a, b) {
-		return Slip{}, false
+	lead := emptyBelow(old, 0, len(old))
+	a, b := emptyAbove(cur, at, len(cur))+lead, trail+emptyBelow(cur, below, len(cur))
+	kept := max(a, b)
+	if a == 0 || b == 0 || emptyAbove(next, e, kept+1)+emptyBelow(next, e, kept+1) <= kept {
+		return Slip{}, 0, false
 	}
 	// The line quoted is the file's whole, as an emptied line's is: old may
 	// stop before the end of its last.
 	return Slip{
-		Text: lineAt(cur, at+off), Run: run, Kept: max(a, b), Take: max(0, min(a, b)-lead-trail),
-		Emptied: emptied, Breaks: len(repl) > 0,
-	}, true
+		Kept: kept, Take: max(0, min(a, b)-lead-trail), Emptied: emptied, Breaks: len(repl) > 0,
+	}, at + off, true
 }
 
 // firstTextLine is where the first line of b with anything in it but its
@@ -411,10 +425,10 @@ func firstTextLine(b []byte) int {
 }
 
 // emptyAbove is how many empty lines end just before b[at], which starts a
-// line, counted up to the first line that is not empty.
-func emptyAbove(b []byte, at int) int {
+// line, counted up to the first line that is not empty, or to most.
+func emptyAbove(b []byte, at, most int) int {
 	n := 0
-	for at > 0 {
+	for at > 0 && n < most {
 		start := bytes.LastIndexByte(b[:at-1], '\n') + 1
 		if !bytes.Equal(b[start:at-1], cr) && start != at-1 {
 			break
@@ -426,11 +440,11 @@ func emptyAbove(b []byte, at int) int {
 }
 
 // emptyBelow is how many empty lines start at b[at] onwards, which starts a
-// line, counted down to the first line that is not empty. A last line with
-// no newline after it is not one.
-func emptyBelow(b []byte, at int) int {
+// line, counted down to the first line that is not empty, or to most. A last
+// line with no newline after it is not one.
+func emptyBelow(b []byte, at, most int) int {
 	n := 0
-	for {
+	for n < most {
 		switch {
 		case bytes.HasPrefix(b[at:], lf):
 			at++
@@ -441,6 +455,7 @@ func emptyBelow(b []byte, at int) int {
 		}
 		n++
 	}
+	return n
 }
 
 // noteNoChange records hunk n, which matched in f and changed nothing: its

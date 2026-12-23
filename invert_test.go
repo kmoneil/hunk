@@ -748,6 +748,14 @@ func FuzzAnInverseUndoesThePatch(f *testing.F) {
 	// carriage return. Refused now when the patch is applied, as taking in a
 	// line ending an earlier hunk kept.
 	f.Add([]byte("\xe7\r\n\r"), []byte("\xe7\r"), []byte("\r"), []byte("\n"), []byte("0"), false)
+	// #227 and #230, two finds of time from #134's input: d ends in a newline,
+	// so the inverse takes 206,940 of them back out and joins as many lines
+	// into one, which the slips read again for each.
+	for _, d := range []string{"\xcb\xfc-\xcb\n", "\n"} {
+		f.Add(bytes.Repeat([]byte("\xb0"), 3449), []byte("\xb0"),
+			[]byte("010101000000000000000000000000000000d000000000000000000000000000"),
+			[]byte("0"), []byte(d), false)
+	}
 	f.Fuzz(func(t *testing.T, start, a, b, c, d []byte, strict bool) {
 		n1 := bytes.Count(start, a)
 		if len(a) == 0 || n1 == 0 {
